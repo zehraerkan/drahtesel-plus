@@ -3789,7 +3789,7 @@ function KatalogScreen(){
   function itemHinzufuegen(){
     if(!neuItem.name.trim()||!neuItem.preis)return;
     const neu=[...katalog];
-    neu[neuItem.gruppeIdx].items=[...neu[neuItem.gruppeIdx].items,{id:genId(),name:neuItem.name.trim(),preis:parseFloat(neuItem.preis)}];
+    neu[neuItem.gruppeIdx].items=[...neu[neuItem.gruppeIdx].items,{id:genId(),name:neuItem.name.trim(),preis:parseFloat(neuItem.preis)||0}];
     speichern(neu);
     setNeuItem({gruppeIdx:neuItem.gruppeIdx,name:"",preis:""});
   }
@@ -3802,7 +3802,7 @@ function KatalogScreen(){
     if(!editItem)return;
     const neu=[...katalog];
     neu[editItem.gruppeIdx].items=neu[editItem.gruppeIdx].items.map(i=>
-      i.id===editItem.itemId?{...i,name:editItem.name,preis:parseFloat(editItem.preis)}:i
+      i.id===editItem.itemId?{...i,name:editItem.name,preis:parseFloat(editItem.preis)||0}:i
     );
     speichern(neu);
     setEditItem(null);
