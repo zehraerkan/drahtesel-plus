@@ -428,6 +428,7 @@ Sa: 10:00–15:00 Uhr
 Viele Grüße
 Drahtesel Plus`},
   {id:"erinnerung",label:"⏰ Hatırlatma",text:(k,a)=>`Hallo ${(k&&k.vorname)||""}! Ihr Fahrrad (${(a&&a.fahrradModell)||""}) wartet noch auf Abholung. Wir haben Mo–Fr von 10–18 Uhr und Sa von 10–15 Uhr geöffnet. – Drahtesel Plus`},
+  {id:"wartung",label:"🔧 Wartung fällig",text:(k,a)=>`Hallo ${(k&&k.vorname)||""}, hier ist Drahtesel Plus. 🚲\n\nIhr Fahrrad${a&&a.fahrradModell?" ("+a.fahrradModell+")":""} war länger nicht mehr bei uns zur Wartung. Für Ihre Sicherheit und lange Freude am Rad empfehlen wir einen Check (Bremsen, Schaltung, Reifen, Beleuchtung).\n\nMelden Sie sich gerne für einen Termin – wir kümmern uns darum!\n\nHerzliche Grüße\nDrahtesel Plus`},
   {id:"kvvoranschlag",label:"💶 Fiyat teklifi",text:(k,a)=>`Hallo ${(k&&k.vorname)||""}! Unser Kostenvoranschlag für Ihr Fahrrad (${(a&&a.fahrradModell)||""}): ca. ${formatEuro((a&&a.brutto)||0)} (inkl. MwSt.). Dürfen wir mit der Arbeit beginnen? – Drahtesel Plus`},
 ];
 
@@ -818,6 +819,20 @@ function tageSeit(str){
   now.setHours(0,0,0,0);
   d.setHours(0,0,0,0);
   return Math.floor((now-d)/86400000);
+}
+
+// Bakım hatırlatması: son servis (en yeni Auftrag veya kayıt tarihi) 12 aydan eskiyse "fällig"
+const WARTUNG_SCHWELLE=365;
+function letzteServiceDatum(b,auftraege){
+  const bAuftr=(auftraege||[]).filter(a=>a.bisikletId===b.id&&a.erstellt);
+  const sortiert=bAuftr.map(a=>a.erstellt).sort((x,y)=>(parseDatum(y)||0)-(parseDatum(x)||0));
+  return sortiert[0]||b.erstellt;
+}
+function istWartungFaellig(b,auftraege){
+  return tageSeit(letzteServiceDatum(b,auftraege))>=WARTUNG_SCHWELLE;
+}
+function countWartungFaellig(bisikletler,auftraege){
+  return (bisikletler||[]).filter(b=>istWartungFaellig(b,auftraege)).length;
 }
 
 function formatTelefon(raw){
@@ -1510,6 +1525,7 @@ export default function DrahteselApp() {
       {sidebarOffen&&isMobile&&<div onClick={()=>setSidebarOffen(false)} style={{position:"fixed",inset:0,background:"#0006",zIndex:88,backdropFilter:"blur(2px)"}}/>}
       {sidebarOffen&&<Sidebar screen={screen} setScreen={(s)=>{setScreen(s);if(isMobile)setSidebarOffen(false);}} benutzer={benutzer} auftraege={auftraege}
         aktivVermietung={vermietungen.filter(v=>v.status==="Aktiv").length}
+        wartungAnzahl={countWartungFaellig(bisikletler,auftraege)}
         onLogout={async()=>{await supaSignOut();setBenutzer(null);setScreen("login");setKunden([]);setAuftraege([]);setRechnungen([]);setBisikletler([]);setEnvanter([]);setVermietungen([]);setMietraeder([]);setVerkaeufe([]);}}
         isMobile={isMobile} onClose={()=>setSidebarOffen(false)}/>}
       {/* Hamburger — sadece sidebar kapalıyken göster */}
@@ -1554,7 +1570,7 @@ export default function DrahteselApp() {
             ))}
           </div>
         )}
-        {screen==="dashboard"&&<Dashboard kunden={kunden} auftraege={auftraege} rechnungen={rechnungen} envanter={envanter} vermietungen={vermietungen} verkaeufe={verkaeufe} benutzer={benutzer} setScreen={setScreen}/>}
+        {screen==="dashboard"&&<Dashboard kunden={kunden} auftraege={auftraege} rechnungen={rechnungen} envanter={envanter} vermietungen={vermietungen} verkaeufe={verkaeufe} bisikletler={bisikletler} benutzer={benutzer} setScreen={setScreen}/>}
         {screen==="auftraege"&&<AlleAuftraege auftraege={auftraege} kunden={kunden}
           onDetail={(a)=>{setSelAuftrag(a);const k=kunden.find(k=>k.id===a.kundeId);setSelKunde(k||{id:a.kundeId,vorname:a.kundeVorname,nachname:a.kundeNachname,kdNr:a.kundeKdNr});setSelBisiklet(null);setPrevScreen("auftraege");setBreadcrumb([{screen:"auftraege",label:"Aufträge"},{screen:"auftrag-detail",label:`#${a.nummer}`}]);setScreen("auftrag-detail");}}
           onKundeDetail={(k)=>{if(k){setSelKunde(k);setBreadcrumb([{screen:"auftraege",label:"Aufträge"},{screen:"kunde-detail",label:`${k.nachname}, ${k.vorname}`}]);setScreen("kunde-detail");}}}/>}
@@ -1651,6 +1667,12 @@ export default function DrahteselApp() {
           onAktualisieren={async(r)=>{try{await rechnungAktualisieren(r);setSelRechnung(r);setRechnungen(p=>p.map(x=>x.id===r.id?{...x,...r}:x));showToast("Gespeichert!");}catch(e){showToast("Fehler: "+e.message,"err");}}}
           showToast={showToast} showConfirm={showConfirm}/>}
         {screen==="katalog"&&<KatalogScreen/>}
+        {screen==="wartung"&&<WartungScreen bisikletler={bisikletler} kunden={kunden} auftraege={auftraege}
+          onKundeDetail={(k)=>{setSelKunde(k);setPrevScreen("wartung");setScreen("kunde-detail");}}/>}
+        {screen==="suche"&&<SucheScreen kunden={kunden} bisikletler={bisikletler} rechnungen={rechnungen} envanter={envanter}
+          onKunde={(k)=>{setSelKunde(k);setPrevScreen("suche");setScreen("kunde-detail");}}
+          onBisiklet={(b,o)=>{setSelBisiklet(b);if(o)setSelKunde(o);setScreen("bisiklet-detail");}}
+          onRechnung={(r)=>{setSelRechnung(r);const k=kunden.find(x=>x.id===r.kundeId);if(k)setSelKunde(k);setScreen("rechnung-detail");}}/>}
         {screen==="envanter"&&<EnvanterScreen
           showToast={showToast}
           showConfirm={showConfirm}
@@ -1737,7 +1759,20 @@ export default function DrahteselApp() {
           onKundeWaehle={(k)=>{setSelKunde(k);setSelBisiklet(null);setScreen("neu-auftrag");}}
           onNeuKunde={()=>setScreen("neu-kunde")}
           onAbbruch={()=>setScreen("dashboard")}/>}
-        {screen==="einstellungen"&&<EinstellungenScreen benutzer={benutzer} benutzerListe={benutzerListe} setBenutzerListe={setBenutzerListe} showToast={showToast} showConfirm={showConfirm}/>}
+        {screen==="einstellungen"&&<EinstellungenScreen benutzer={benutzer} benutzerListe={benutzerListe} setBenutzerListe={setBenutzerListe} showToast={showToast} showConfirm={showConfirm}
+          onBackup={()=>{
+            try{
+              const daten={exportiert:new Date().toISOString(),version:1,kunden,bisikletler,auftraege,rechnungen,verkaeufe,envanter,vermietungen,mietraeder};
+              const blob=new Blob([JSON.stringify(daten,null,2)],{type:"application/json"});
+              const url=URL.createObjectURL(blob);
+              const a=document.createElement("a");
+              a.href=url;a.download=`drahtesel-backup-${heute().replace(/\./g,"-")}.json`;
+              document.body.appendChild(a);a.click();a.remove();
+              setTimeout(()=>URL.revokeObjectURL(url),1500);
+              try{localStorage.setItem("dp_last_backup",heute());}catch{}
+              showToast("Backup heruntergeladen!");
+            }catch(e){showToast("Backup fehlgeschlagen: "+e.message,"err");}
+          }}/>}
       </ErrorBoundary>
       </main>
       {toast&&<Toast msg={toast.msg} art={toast.art}/>}
@@ -1875,12 +1910,14 @@ function KundeSelbsteintragenScreen({onSave,onBack}){
     </div>
   );
 }
-function Sidebar({screen,setScreen,benutzer,onLogout,auftraege,isMobile,onClose,aktivVermietung}){
+function Sidebar({screen,setScreen,benutzer,onLogout,auftraege,isMobile,onClose,aktivVermietung,wartungAnzahl}){
   const offene=auftraege.filter(a=>!["Abgerechnet","Abgeholt"].includes(a.status)).length;
   const nav=[
     {id:"dashboard",label:"Dashboard",icon:"⊞"},
+    {id:"suche",label:"Suche",icon:"🔍"},
     {id:"auftraege",label:"Arbeitsaufträge",icon:"🔧",badge:offene||null},
     {id:"kunden",label:"Kunden & Fahrräder",icon:"👥"},
+    {id:"wartung",label:"Wartung fällig",icon:"🔔",badge:wartungAnzahl||null},
     {id:"rechnungen",label:"Rechnungen",icon:"🧾"},
     {id:"raporlama",label:"Raporlama",icon:"📊"},
     {id:"envanter",label:"Fahrrad-Lager",icon:"🏪"},
@@ -1933,7 +1970,7 @@ function Sidebar({screen,setScreen,benutzer,onLogout,auftraege,isMobile,onClose,
     </aside>
   );
 }
-function Dashboard({kunden,auftraege,rechnungen,envanter,vermietungen,verkaeufe,benutzer,setScreen}){
+function Dashboard({kunden,auftraege,rechnungen,envanter,vermietungen,verkaeufe,bisikletler,benutzer,setScreen}){
   const gesamt=useMemo(()=>rechnungen.reduce((s,r)=>s+(r.brutto||0),0),[rechnungen]);
   const offene=useMemo(()=>auftraege.filter(a=>["Neu","In Arbeit"].includes(a.status)),[auftraege]);
   const fertige=useMemo(()=>auftraege.filter(a=>a.status==="Fertig"),[auftraege]);
@@ -1969,6 +2006,7 @@ function Dashboard({kunden,auftraege,rechnungen,envanter,vermietungen,verkaeufe,
           {label:"Satılık Bisiklet",wert:(envanter||[]).filter(e=>["Im Laden","Im Lager","Satışa hazır"].includes(e.durum)).length,icon:"🏪",farbe:COLORS.teal,click:()=>setScreen("envanter")},
           {label:"Aktive Vermietungen",wert:aktiveVermietung.length,icon:"🔑",farbe:COLORS.purple,click:()=>setScreen("vermietung")},
           {label:"Verkäufe (Monat)",wert:verkaufDiesenMonat.length,icon:"💰",farbe:COLORS.teal,click:()=>setScreen("verkauf")},
+            {label:"Wartung fällig",wert:countWartungFaellig(bisikletler,auftraege),icon:"🔔",farbe:COLORS.orange,click:()=>setScreen("wartung")},
           {label:"Abgeholt (heute)",wert:auftraege.filter(a=>a.status==="Abgeholt"&&a.erstellt===heute()).length,icon:"📦",farbe:"#6b7280"},
         ].map(s=>(
           <div key={s.label} onClick={s.click} style={{background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:12,padding:"18px 20px",cursor:s.click?"pointer":"default"}}>
@@ -3190,6 +3228,23 @@ function KundenListe({kunden,auftraege,bisikletler,onWaehle,onNeu,onRefresh}){
     </div>
   );
 }
+function BikeThumb({bikeId,altId,size=44}){
+  const [url,setUrl]=useState(null);
+  useEffect(()=>{
+    let alive=true;
+    (async()=>{
+      try{
+        let fs=await getFotos("bisiklet",bikeId);
+        if((!fs||!fs.length)&&altId&&altId!==bikeId) fs=await getFotos("bisiklet",altId);
+        if(alive&&fs&&fs.length) setUrl(fs[0].url);
+      }catch(e){}
+    })();
+    return ()=>{alive=false;};
+  },[bikeId,altId]);
+  return url
+    ? <img src={url} alt="" style={{width:size,height:size,objectFit:"cover",borderRadius:8,flexShrink:0}}/>
+    : <div style={{width:size,height:size,borderRadius:8,background:`${COLORS.teal}18`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>🚲</div>;
+}
 function KundeDetail({kunde,bisikletler,auftraege,rechnungen,onBearbeiten,onLoeschen,onNeuBisiklet,onBisikletDetail,onBisikletLoeschen,onNeuAuftrag,onAuftrag,onRechnung,onAbbruch,showConfirm,showAlert}){
   const [bearbeiten,setBearbeiten]=useState(false);
   const [form,setForm]=useState({...kunde,hausnr:kunde.hausnr||kunde.hausnummer||""});
@@ -3296,10 +3351,13 @@ Hinweis: Aufbewahrungspflicht für Rechnungen (10 Jahre) gemäß § 257 HGB!`,()
       {(bisikletler||[]).map(b=>(
         <div key={b.id} onClick={()=>onBisikletDetail(b)} style={{background:COLORS.card,border:`1px solid ${COLORS.teal}44`,borderRadius:10,padding:"12px 16px",cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}
           onMouseEnter={e=>e.currentTarget.style.borderColor=COLORS.teal} onMouseLeave={e=>e.currentTarget.style.borderColor=`${COLORS.teal}44`}>
-          <div>
-            <span style={{color:COLORS.teal,fontWeight:600}}>🚲 {b.marke} {b.modell}</span>
-            {b.farbe&&<span style={{color:COLORS.muted,fontSize:12,marginLeft:8}}>{b.farbe}</span>}
-            {b.baujahr&&<span style={{color:COLORS.muted,fontSize:12,marginLeft:8}}>BJ {b.baujahr}</span>}
+          <div style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
+            <BikeThumb bikeId={b.id} altId={b.tempFotoId}/>
+            <div>
+              <span style={{color:COLORS.teal,fontWeight:600}}>🚲 {b.marke} {b.modell}</span>
+              {b.farbe&&<span style={{color:COLORS.muted,fontSize:12,marginLeft:8}}>{b.farbe}</span>}
+              {b.baujahr&&<span style={{color:COLORS.muted,fontSize:12,marginLeft:8}}>BJ {b.baujahr}</span>}
+            </div>
           </div>
           <div style={{display:"flex",gap:8,alignItems:"center"}}>
             <button onClick={e=>{e.stopPropagation();onNeuAuftrag(b);}} style={{...btnSecondary,fontSize:12,padding:"4px 10px",color:COLORS.teal,borderColor:COLORS.teal}}>+ Auftrag</button>
@@ -3917,7 +3975,89 @@ function KatalogScreen(){
 }
 
 // ─── EINSTELLUNGEN ────────────────────────────────────────────────────────────
-function EinstellungenScreen({benutzer,benutzerListe,setBenutzerListe,showToast,showConfirm}){
+function SucheScreen({kunden,bisikletler,rechnungen,envanter,onKunde,onBisiklet,onRechnung}){
+  const [q,setQ]=useState("");
+  const qq=q.trim().toLowerCase();
+  const nd=(s)=>(s==null?"":String(s)).toLowerCase();
+  const aktiv=qq.length>=2;
+  const kT=aktiv?(kunden||[]).filter(k=>`${nd(k.vorname)} ${nd(k.nachname)} ${nd(k.telefon)} ${nd(k.whatsapp)} ${nd(k.kdNr)} ${nd(k.ort)}`.includes(qq)).slice(0,20):[];
+  const bT=aktiv?(bisikletler||[]).filter(b=>`${nd(b.marke)} ${nd(b.modell)} ${nd(b.rahmennr)} ${nd(b.farbe)}`.includes(qq)).slice(0,20):[];
+  const rT=aktiv?(rechnungen||[]).filter(r=>`${nd(r.nummer)} ${nd(r.kundeVorname)} ${nd(r.kundeNachname)} ${nd(r.kundeKdNr)} ${nd(r.fahrradModell)}`.includes(qq)).slice(0,20):[];
+  const eT=aktiv?(envanter||[]).filter(e=>`${nd(e.marke)} ${nd(e.modell)} ${nd(e.farbe)} ${nd(e.rahmennummer)} ${e.kartonNr?"karton "+e.kartonNr:""}`.includes(qq)).slice(0,20):[];
+  const toplam=kT.length+bT.length+rT.length+eT.length;
+  const Row=({onClick,children})=>(<div onClick={onClick} style={{background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:10,padding:"10px 14px",cursor:onClick?"pointer":"default",fontSize:13}}>{children}</div>);
+  const Section=({title,count,children})=>count>0?(<div style={{marginBottom:18}}><div style={{fontWeight:600,fontSize:12,color:COLORS.muted,letterSpacing:.5,marginBottom:8}}>{title} ({count})</div><div style={{display:"flex",flexDirection:"column",gap:6}}>{children}</div></div>):null;
+  return(
+    <div>
+      <h2 style={{marginBottom:12}}>🔍 Suche</h2>
+      <input autoFocus placeholder="Kunde, Telefon, Fahrrad, Rechnung-Nr., Karton-Nr. …" value={q} onChange={e=>setQ(e.target.value)} style={{...inputStyle,marginBottom:18,fontSize:15}}/>
+      {!aktiv&&<div style={{color:COLORS.muted,fontSize:13}}>Mindestens 2 Zeichen eingeben.</div>}
+      {aktiv&&toplam===0&&<div style={{color:COLORS.muted,fontSize:14,padding:"20px 0",textAlign:"center"}}>Keine Treffer für „{q}".</div>}
+      <Section title="👥 Kunden" count={kT.length}>
+        {kT.map(k=><Row key={k.id} onClick={()=>onKunde(k)}><strong>{k.vorname} {k.nachname}</strong>{k.kdNr?` · Kd-Nr. ${k.kdNr}`:""}{k.telefon?` · ${k.telefon}`:""}{k.ort?` · ${k.ort}`:""}</Row>)}
+      </Section>
+      <Section title="🚲 Fahrräder" count={bT.length}>
+        {bT.map(b=>{const o=(kunden||[]).find(k=>k.id===b.kundeId);return <Row key={b.id} onClick={()=>onBisiklet(b,o)}><strong>{b.marke} {b.modell}</strong>{b.farbe?` · ${b.farbe}`:""}{o?` · ${o.vorname} ${o.nachname}`:""}</Row>;})}
+      </Section>
+      <Section title="🧾 Rechnungen" count={rT.length}>
+        {rT.map(r=><Row key={r.id} onClick={()=>onRechnung(r)}><strong>#{r.nummer}</strong>{` · ${r.kundeVorname||""} ${r.kundeNachname||""}`}{r.brutto?` · ${formatEuro(r.brutto)}`:""}</Row>)}
+      </Section>
+      <Section title="🏪 Lager" count={eT.length}>
+        {eT.map(e=><Row key={e.id}>{e.kartonNr?<strong>📦 {e.kartonNr} · </strong>:null}{e.marke} {e.modell}{e.farbe?` · ${e.farbe}`:""}{e.durum?` · ${e.durum}`:""}</Row>)}
+      </Section>
+    </div>
+  );
+}
+function WartungScreen({bisikletler,kunden,auftraege,onKundeDetail}){
+  const faellig=useMemo(()=>{
+    const liste=[];
+    (bisikletler||[]).forEach(b=>{
+      if(!istWartungFaellig(b,auftraege))return;
+      const k=(kunden||[]).find(x=>x.id===b.kundeId);
+      if(!k)return;
+      const letzte=letzteServiceDatum(b,auftraege);
+      liste.push({b,k,letzte,tage:tageSeit(letzte)});
+    });
+    return liste.sort((a,b)=>b.tage-a.tage);
+  },[bisikletler,kunden,auftraege]);
+  const tmpl=WA_TEMPLATES.find(t=>t.id==="wartung");
+  return(
+    <div>
+      <h2 style={{marginBottom:4}}>🔔 Wartung fällig</h2>
+      <div style={{color:COLORS.muted,fontSize:13,marginBottom:20}}>Fahrräder, die seit über 12 Monaten nicht mehr zur Wartung da waren. Mit einem Tipp per WhatsApp an die Kundschaft erinnern.</div>
+      {faellig.length===0&&<div style={{color:COLORS.muted,fontSize:14,padding:"40px 0",textAlign:"center"}}>✅ Aktuell ist keine Wartung fällig.</div>}
+      <div style={{display:"flex",flexDirection:"column",gap:8}}>
+        {faellig.map(({b,k,letzte,tage})=>{
+          const monate=Math.max(1,Math.floor(tage/30));
+          const msg=tmpl?tmpl.text(k,{fahrradModell:`${b.marke||""} ${b.modell||""}`.trim()}):"";
+          const tel=(k.whatsapp||k.telefon||"").replace(/\D/g,"");
+          return(
+            <div key={b.id} style={{background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:12,padding:"14px 18px",display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+              <div style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
+                <BikeThumb bikeId={b.id} altId={b.tempFotoId}/>
+                <div>
+                  <div style={{fontWeight:700,fontSize:14}}>🚲 {b.marke} {b.modell}</div>
+                  <div style={{color:COLORS.muted,fontSize:12,marginTop:2}}>
+                    <span onClick={()=>onKundeDetail&&onKundeDetail(k)} style={{color:COLORS.accent,cursor:"pointer",fontWeight:600}}>{k.vorname} {k.nachname}</span>
+                    {" · Letzter Service: "}{letzte||"—"}
+                  </div>
+                </div>
+              </div>
+              <div style={{display:"flex",alignItems:"center",gap:10}}>
+                <span style={{background:`${COLORS.orange}22`,color:COLORS.orange,borderRadius:20,padding:"3px 12px",fontSize:12,fontWeight:700,whiteSpace:"nowrap"}}>⏳ {monate} Mon.</span>
+                {tel
+                  ? <a href={`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener noreferrer" style={{...btnPrimary,background:"#25D366",textDecoration:"none",fontSize:13,padding:"8px 14px"}}>💬 Erinnern</a>
+                  : <span style={{color:COLORS.muted,fontSize:11}}>Keine Nummer</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+function EinstellungenScreen({benutzer,benutzerListe,setBenutzerListe,showToast,showConfirm,onBackup}){
+  const letztesBackup=(()=>{try{return localStorage.getItem("dp_last_backup")||"";}catch{return "";}})();
   const [neuName,setNeuName]=useState("");
   const [neuPw,setNeuPw]=useState("");
   const [neuRolle,setNeuRolle]=useState("mitarbeiter");
@@ -3991,6 +4131,17 @@ function EinstellungenScreen({benutzer,benutzerListe,setBenutzerListe,showToast,
         <div><label style={labelStyle}>Nächste Rechnungsnummer (Service + Verkauf)</label><input value={firma.startRechnung||""} onChange={e=>FF("startRechnung",e.target.value.replace(/\D/g,""))} placeholder="z. B. 0041" inputMode="numeric" style={inputStyle}/></div>
         <div><label style={labelStyle}>Nächste Kundennummer</label><input value={firma.startKunde||""} onChange={e=>FF("startKunde",e.target.value.replace(/\D/g,""))} placeholder="z. B. 0120" inputMode="numeric" style={inputStyle}/></div>
       </div>
+    </div>
+
+    {/* DATENSICHERUNG — Yedekleme */}
+    <div style={{background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:12,padding:"18px 20px",marginBottom:16}}>
+      <div style={{fontWeight:600,fontSize:13,color:COLORS.muted,letterSpacing:.5,marginBottom:10}}>🛟 DATENSICHERUNG</div>
+      <div style={{color:COLORS.muted,fontSize:13,marginBottom:14,lineHeight:1.5}}>
+        Ihre Daten liegen sicher auf dem Server (Supabase, Frankfurt). Zusätzlich können Sie jederzeit eine vollständige Sicherungskopie als Datei herunterladen und z. B. auf einem USB-Stick aufbewahren.
+        {letztesBackup?<span> Letztes Backup: <strong>{letztesBackup}</strong>.</span>:<span> Noch kein Backup heruntergeladen.</span>}
+      </div>
+      <button onClick={onBackup} style={{...btnPrimary,fontSize:13}}>⬇️ Backup herunterladen (JSON)</button>
+      <div style={{fontSize:11,color:COLORS.muted,marginTop:10}}>Tipp: Einmal pro Woche herunterladen. Die Datei enthält Kunden, Aufträge, Rechnungen, Verkäufe, Lager und Vermietungen.</div>
     </div>
 
     {/* FİRMA BİLGİLERİ */}
