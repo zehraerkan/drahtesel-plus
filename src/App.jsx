@@ -4344,7 +4344,7 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
 
   const gefiltert=[...envanter].filter(e=>{
     const durumOk=filterDurum==="alle"||e.durum===filterDurum;
-    const sucheOk=!suche||`${e.marke||""} ${e.modell||""} ${e.farbe||""} ${e.rahmennummer||""}`.toLowerCase().includes(suche.toLowerCase());
+    const sucheOk=!suche||`${e.marke||""} ${e.modell||""} ${e.farbe||""} ${e.rahmennummer||""} ${e.kartonNr?"karton "+e.kartonNr:""}`.toLowerCase().includes(suche.toLowerCase());
     return durumOk&&sucheOk;
   }).sort((a,b)=>{
     // 1. Satıldı en sona
@@ -4383,8 +4383,15 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
     return aG-bG;
   });
 
+  // Karton-Nr.: sabit numara. Stoktaki (Satıldı olmayan) bisikletlerde dolu numaralar; boşalan tekrar kullanılabilir.
+  const kartonBelegt=envanter.filter(e=>e.durum!=="Satıldı"&&e.kartonNr).map(e=>({nr:parseInt(e.kartonNr),id:e.id,label:`${e.marke||""} ${e.modell||""}`.trim()||"Fahrrad"}));
+  const belegtSet=new Set(kartonBelegt.map(k=>k.nr).filter(n=>n>0));
+  let freiNr=1; while(belegtSet.has(freiNr))freiNr++;
+  const kartonNrVorschlag=String(freiNr);
+
   if(ansicht==="neu") return <EnvanterForm
     showToast={showToast}
+    kartonNrVorschlag={kartonNrVorschlag} kartonBelegt={kartonBelegt}
     onSave={async(e)=>{await onEkle(e);setAnsicht("liste");}}
     onAbbruch={()=>setAnsicht("liste")}/>;
 
@@ -4443,7 +4450,7 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
               onMouseLeave={e=>e.currentTarget.style.borderColor=COLORS.border}>
               <div style={{flex:1}}>
                 <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:4}}>
-                  <span style={{fontFamily:"'IBM Plex Mono'",color:COLORS.muted,fontSize:12,minWidth:28}}>#{idx+1}</span>
+                  <span title="Karton-Nr." style={{fontFamily:"'IBM Plex Mono'",fontSize:13,fontWeight:700,padding:"2px 8px",borderRadius:8,background:item.kartonNr?`${COLORS.blue}22`:"transparent",color:item.kartonNr?COLORS.blue:COLORS.muted,border:`1px solid ${item.kartonNr?COLORS.blue+"55":COLORS.border}`}}>📦 {item.kartonNr||"–"}</span>
                   <span style={{fontWeight:700,fontSize:14,textDecoration:isSatildi?"line-through":"none"}}>{item.marke} {item.modell}</span>
                   <span style={{background:dc.bg,color:dc.farbe,borderRadius:20,padding:"2px 10px",fontSize:11,fontWeight:600}}>{dc.label}</span>
                 </div>
@@ -4483,15 +4490,16 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
 }
 
 // ─── ENVANTER FORM ────────────────────────────────────────────────────────────
-function EnvanterForm({item,onSave,onAbbruch,showToast}){
+function EnvanterForm({item,onSave,onAbbruch,showToast,kartonNrVorschlag,kartonBelegt}){
   const [form,setForm]=useState(item||{
     marke:"",modell:"",farbe:"",rahmenGroesse:"",rahmennummer:"",typ:"",
     uretimYili:"",schaltung:"Shimano",gangAnzahl:"",bremsart:"Scheibenbremse (hydraulisch)",
-    durum:"Im Laden",preis:"",notizen:""
+    durum:"Im Laden",preis:"",kartonNr:kartonNrVorschlag||"",notizen:""
   });
   const F=(k,v)=>setForm(p=>({...p,[k]:v}));
   const [saving,setSaving]=useState(false);
   const isEdit=!!item;
+  const kartonBelegtVon=(kartonBelegt||[]).find(k=>form.kartonNr&&String(k.nr)===String(parseInt(form.kartonNr))&&k.id!==(item&&item.id));
 
   return(
     <div style={{maxWidth:"100%"}}>
@@ -4560,14 +4568,18 @@ function EnvanterForm({item,onSave,onAbbruch,showToast}){
       {/* FİYAT & DURUM */}
       <div style={{background:`${COLORS.accent}15`,border:`1px solid ${COLORS.accent}44`,borderRadius:12,padding:"16px 18px",marginBottom:16}}>
         <div style={{color:COLORS.accent,fontWeight:600,fontSize:12,letterSpacing:.5,marginBottom:12}}>💶 FİYAT & DURUM</div>
-        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:4}}>
           <div><label style={labelStyle}>Satış Fiyatı (€)</label>
             <input type="number" placeholder="0.00" min={0} step={0.5} value={form.preis} onChange={e=>F("preis",e.target.value)} style={inputStyle}/></div>
+          <div><label style={labelStyle}>📦 Karton-Nr.</label>
+            <input inputMode="numeric" placeholder={kartonNrVorschlag?`Vorschlag: ${kartonNrVorschlag}`:"z.B. 12"} value={form.kartonNr||""} onChange={e=>F("kartonNr",e.target.value.replace(/[^0-9]/g,""))} style={{...inputStyle,...(kartonBelegtVon?{borderColor:COLORS.orange}:{})}}/></div>
           <div><label style={labelStyle}>Durum</label>
             <select value={form.durum} onChange={e=>F("durum",e.target.value)} style={inputStyle}>
               {Object.entries(DURUM_CONFIG).map(([d,c])=><option key={d} value={d}>{c.label}</option>)}
             </select></div>
         </div>
+        {kartonBelegtVon&&<div style={{color:COLORS.orange,fontSize:12,marginBottom:10}}>⚠️ Karton-Nr. {form.kartonNr} ist bereits belegt: {kartonBelegtVon.label}. Bitte anderen Karton wählen oder prüfen.</div>}
+        <div style={{height:8}}/>
         <div><label style={labelStyle}>Notizen</label>
           <textarea placeholder="Ek bilgiler, özellikler, açıklama …" value={form.notizen||""} onChange={e=>F("notizen",e.target.value)}
             style={{...inputStyle,height:70,resize:"vertical"}}/></div>
@@ -4611,6 +4623,7 @@ function EnvanterDetail({item,onGuncelle,onSil,onAbbruch,showConfirm,showToast})
           <h2 style={{fontSize:22,fontWeight:700,marginBottom:4}}>{item.marke} {item.modell}</h2>
           <div style={{display:"flex",gap:8,alignItems:"center"}}>
             <span style={{background:dc.bg,color:dc.farbe,borderRadius:20,padding:"3px 12px",fontSize:12,fontWeight:600}}>{dc.label}</span>
+            {item.kartonNr&&<span style={{background:`${COLORS.blue}22`,color:COLORS.blue,borderRadius:20,padding:"3px 12px",fontSize:12,fontWeight:700,fontFamily:"'IBM Plex Mono'"}}>📦 Karton {item.kartonNr}</span>}
             {item.erstellt&&<span style={{color:COLORS.muted,fontSize:12}}>Eklenme: {item.erstellt}</span>}
           </div>
         </div>
@@ -4639,6 +4652,7 @@ function EnvanterDetail({item,onGuncelle,onSil,onAbbruch,showConfirm,showToast})
 
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:12,marginBottom:16}}>
         <InfoKarte titel="🚲 Bisiklet Bilgileri">
+          {item.kartonNr&&<InfoZeile label="📦 Karton-Nr." wert={item.kartonNr}/>}
           {item.farbe&&<InfoZeile label="Farbe" wert={item.farbe}/>}
           {item.typ&&<InfoZeile label="Typ" wert={item.typ}/>}
           {item.rahmenGroesse&&<InfoZeile label="Rahmengröße" wert={item.rahmenGroesse}/>}
@@ -5510,7 +5524,7 @@ function VerkaufForm({kunden,envanter,isMobile,showToast,onSave,onAbbruch,nummer
 
   // Envanterden seç
   const verfuegbarEnvanter=(envanter||[]).filter(e=>["Im Laden","Im Lager","Satışa hazır"].includes(e.durum));
-  const lagerGefiltert=verfuegbarEnvanter.filter(e=>!lagerSuche||`${e.marke||""} ${e.modell||""} ${e.typ||""} ${e.rahmenGroesse||e.rahmengroesse||""} ${e.farbe||""} ${e.rahmennummer||""}`.toLowerCase().includes(lagerSuche.toLowerCase()));
+  const lagerGefiltert=verfuegbarEnvanter.filter(e=>!lagerSuche||`${e.marke||""} ${e.modell||""} ${e.typ||""} ${e.rahmenGroesse||e.rahmengroesse||""} ${e.farbe||""} ${e.rahmennummer||""} ${e.kartonNr?"karton "+e.kartonNr:""}`.toLowerCase().includes(lagerSuche.toLowerCase()));
   function ausEnvanter(eId){
     if(!eId){setForm(p=>recalc({...p,envanterId:"",marke:"",modell:"",typ:"",rahmennummer:"",rahmengroesse:"",farbe:"",fahrradPreis:""}));return;}
     const e=verfuegbarEnvanter.find(x=>x.id===eId);
@@ -5607,7 +5621,7 @@ function VerkaufForm({kunden,envanter,isMobile,showToast,onSave,onAbbruch,nummer
             {!form.envanterId ? (
               <div style={{position:"relative"}}>
                 <input
-                  placeholder="🏪 Aus Lager wählen — tippen zum Suchen (Marke, Modell, Rahmen-Nr., Farbe)…"
+                  placeholder="🏪 Aus Lager wählen — Marke, Modell, Farbe oder Karton-Nr. …"
                   value={lagerSuche}
                   onChange={e=>{setLagerSuche(e.target.value);setLagerOffen(true);}}
                   onFocus={()=>setLagerOffen(true)}
@@ -5624,7 +5638,7 @@ function VerkaufForm({kunden,envanter,isMobile,showToast,onSave,onAbbruch,nummer
                         onMouseEnter={ev=>ev.currentTarget.style.background=COLORS.card}
                         onMouseLeave={ev=>ev.currentTarget.style.background="transparent"}>
                         <div style={{fontSize:13,fontWeight:600,display:"flex",justifyContent:"space-between",gap:10}}>
-                          <span>🚲 {e.marke} {e.modell}</span>
+                          <span>{e.kartonNr&&<span style={{background:`${COLORS.blue}22`,color:COLORS.blue,borderRadius:6,padding:"1px 7px",fontFamily:"'IBM Plex Mono'",marginRight:6}}>📦 {e.kartonNr}</span>}🚲 {e.marke} {e.modell}</span>
                           {e.preis&&<span style={{color:COLORS.accent,fontFamily:"'IBM Plex Mono'"}}>{formatEuro(e.preis)}</span>}
                         </div>
                         <div style={{fontSize:11,color:COLORS.muted,marginTop:4,display:"flex",gap:12,flexWrap:"wrap"}}>
