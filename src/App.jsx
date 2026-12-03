@@ -822,7 +822,7 @@ function tageSeit(str){
 }
 
 // Bakım hatırlatması: son servis (en yeni Auftrag veya kayıt tarihi) 12 aydan eskiyse "fällig"
-const WARTUNG_SCHWELLE=365;
+const WARTUNG_SCHWELLE=182;
 function letzteServiceDatum(b,auftraege){
   const bAuftr=(auftraege||[]).filter(a=>a.bisikletId===b.id&&a.erstellt);
   const sortiert=bAuftr.map(a=>a.erstellt).sort((x,y)=>(parseDatum(y)||0)-(parseDatum(x)||0));
@@ -4024,7 +4024,7 @@ function WartungScreen({bisikletler,kunden,auftraege,onKundeDetail}){
   return(
     <div>
       <h2 style={{marginBottom:4}}>🔔 Wartung fällig</h2>
-      <div style={{color:COLORS.muted,fontSize:13,marginBottom:20}}>Fahrräder, die seit über 12 Monaten nicht mehr zur Wartung da waren. Mit einem Tipp per WhatsApp an die Kundschaft erinnern.</div>
+      <div style={{color:COLORS.muted,fontSize:13,marginBottom:20}}>Fahrräder, die seit über 6 Monaten nicht mehr zur Wartung da waren. Mit einem Tipp per WhatsApp an die Kundschaft erinnern.</div>
       {faellig.length===0&&<div style={{color:COLORS.muted,fontSize:14,padding:"40px 0",textAlign:"center"}}>✅ Aktuell ist keine Wartung fällig.</div>}
       <div style={{display:"flex",flexDirection:"column",gap:8}}>
         {faellig.map(({b,k,letzte,tage})=>{
