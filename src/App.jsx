@@ -4066,13 +4066,13 @@ function KatalogScreen(){
 }
 
 // ─── EINSTELLUNGEN ────────────────────────────────────────────────────────────
-function ErsatzteilForm({item,onSave,onAbbruch,showToast,kategorien,marken,unterkategorien}){
+function ErsatzteilForm({item,onSave,onAbbruch,showToast,kategorien,marken,unterkategorien,bezeichnungen,modelle,groessen,lagerorte}){
   const [form,setForm]=useState(item||{bezeichnung:"",marke:"",modell:"",groesse:"",kategorie:"",unterkategorie:"",lagerort:"",bestand:"",mindestbestand:"",einkaufspreis:"",verkaufspreis:"",notiz:""});
   const F=(k,v)=>setForm(p=>({...p,[k]:v}));
   const [saving,setSaving]=useState(false);
   async function speichern(){
     if(saving)return;
-    if(!(form.bezeichnung||"").trim()){showToast("Bitte eine Bezeichnung eingeben.","err");return;}
+    if(!ersatzteilName(form).trim()){showToast("Bitte mindestens Bezeichnung, Marke oder Modell angeben.","err");return;}
     setSaving(true);
     try{await onSave({...form,bezeichnung:form.bezeichnung.trim(),bestand:parseInt(form.bestand)||0,mindestbestand:parseInt(form.mindestbestand)||0,einkaufspreis:parseFloat(form.einkaufspreis)||0,verkaufspreis:parseFloat(form.verkaufspreis)||0});}
     catch(e){showToast("Fehler: "+(e.message||e),"err");setSaving(false);}
@@ -4080,20 +4080,24 @@ function ErsatzteilForm({item,onSave,onAbbruch,showToast,kategorien,marken,unter
   return(
     <div style={{maxWidth:560}}>
       <h2 style={{marginBottom:18}}>{item?"🔩 Ersatzteil bearbeiten":"🔩 Neues Ersatzteil"}</h2>
-      <div style={{marginBottom:12}}><label style={labelStyle}>Bezeichnung / Art *</label>
-        <input value={form.bezeichnung} onChange={e=>F("bezeichnung",e.target.value)} placeholder="z.B. Bremsbelag, Kette, Reifen, Schlauch" style={inputStyle}/></div>
+      <div style={{marginBottom:12}}><label style={labelStyle}>Bezeichnung / Art</label>
+        <input list="et-bez-liste" value={form.bezeichnung} onChange={e=>F("bezeichnung",e.target.value)} placeholder="nur die Art, z.B. Bremsbelag, Kette, Reifen" style={inputStyle}/>
+        <datalist id="et-bez-liste">{(bezeichnungen||[]).map(b=><option key={b} value={b}/>)}</datalist></div>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
         <div><label style={labelStyle}>Marke</label>
           <input list="et-marke-liste" value={form.marke} onChange={e=>F("marke",e.target.value)} placeholder="z.B. Shimano" style={inputStyle}/>
           <datalist id="et-marke-liste">{(marken||[]).map(m=><option key={m} value={m}/>)}</datalist></div>
         <div><label style={labelStyle}>Modell / Typ</label>
-          <input value={form.modell} onChange={e=>F("modell",e.target.value)} placeholder="z.B. XT, GP5000" style={inputStyle}/></div>
+          <input list="et-modell-liste" value={form.modell} onChange={e=>F("modell",e.target.value)} placeholder="z.B. XT, GP5000" style={inputStyle}/>
+          <datalist id="et-modell-liste">{(modelle||[]).map(m=><option key={m} value={m}/>)}</datalist></div>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
         <div><label style={labelStyle}>Größe / Maß</label>
-          <input value={form.groesse} onChange={e=>F("groesse",e.target.value)} placeholder='z.B. 28", 11-fach, 180mm' style={inputStyle}/></div>
+          <input list="et-groesse-liste" value={form.groesse} onChange={e=>F("groesse",e.target.value)} placeholder='z.B. 28", 11-fach, 180mm' style={inputStyle}/>
+          <datalist id="et-groesse-liste">{(groessen||[]).map(g=><option key={g} value={g}/>)}</datalist></div>
         <div><label style={labelStyle}>Lagerort / Regal</label>
-          <input value={form.lagerort} onChange={e=>F("lagerort",e.target.value)} placeholder="z.B. Regal B3" style={inputStyle}/></div>
+          <input list="et-lagerort-liste" value={form.lagerort} onChange={e=>F("lagerort",e.target.value)} placeholder="z.B. Regal B3" style={inputStyle}/>
+          <datalist id="et-lagerort-liste">{(lagerorte||[]).map(l=><option key={l} value={l}/>)}</datalist></div>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
         <div><label style={labelStyle}>Kategorie</label>
@@ -4134,12 +4138,17 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
   const kategorien=[...new Set((ersatzteile||[]).map(e=>e.kategorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const marken=[...new Set((ersatzteile||[]).map(e=>e.marke).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const unterkategorien=[...new Set((ersatzteile||[]).map(e=>e.unterkategorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const bezeichnungen=[...new Set((ersatzteile||[]).map(e=>e.bezeichnung).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const modelle=[...new Set((ersatzteile||[]).map(e=>e.modell).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const groessen=[...new Set((ersatzteile||[]).map(e=>e.groesse).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const lagerorte=[...new Set((ersatzteile||[]).map(e=>e.lagerort).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const istNiedrig=(e)=>Number(e.mindestbestand)>0&&Number(e.bestand||0)<=Number(e.mindestbestand);
 
-  if(ansicht==="neu") return <ErsatzteilForm kategorien={kategorien} marken={marken} unterkategorien={unterkategorien} showToast={showToast}
+  const pickerProps={kategorien,marken,unterkategorien,bezeichnungen,modelle,groessen,lagerorte};
+  if(ansicht==="neu") return <ErsatzteilForm {...pickerProps} showToast={showToast}
     onSave={async(e)=>{await onAdd(e);showToast("Ersatzteil gespeichert!");setAnsicht("liste");}}
     onAbbruch={()=>setAnsicht("liste")}/>;
-  if(ansicht==="bearbeiten"&&sel) return <ErsatzteilForm item={sel} kategorien={kategorien} marken={marken} unterkategorien={unterkategorien} showToast={showToast}
+  if(ansicht==="bearbeiten"&&sel) return <ErsatzteilForm item={sel} {...pickerProps} showToast={showToast}
     onSave={async(e)=>{await onUpdate({...e,id:sel.id,erstellt:sel.erstellt});showToast("Gespeichert!");setAnsicht("liste");}}
     onAbbruch={()=>setAnsicht("liste")}/>;
 
