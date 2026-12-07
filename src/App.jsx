@@ -834,6 +834,9 @@ function istWartungFaellig(b,auftraege){
 function countWartungFaellig(bisikletler,auftraege){
   return (bisikletler||[]).filter(b=>istWartungFaellig(b,auftraege)).length;
 }
+function countErsatzteilNiedrig(ersatzteile){
+  return (ersatzteile||[]).filter(e=>Number(e.mindestbestand)>0&&Number(e.bestand||0)<=Number(e.mindestbestand)).length;
+}
 
 function formatTelefon(raw){
   if(!raw||!raw.trim())return "";
@@ -982,6 +985,7 @@ function rowToAuftrag(r){return{...r.data,id:r.id,kundeId:r.kunde_id,bisikletId:
 function rowToRechnung(r){return{...r.data,id:r.id,kundeId:r.kunde_id,auftragId:r.auftrag_id,erstellt:r.erstellt};}
 function rowToBenutzer(r){return{...r.data,id:r.id};}
 function rowToEnvanter(r){return{...r.data,id:r.id,durum:r.durum||(r.data&&r.data.durum)||"Im Laden",erstellt:r.erstellt};}
+function rowToErsatzteil(r){return{...r.data,id:r.id,erstellt:r.erstellt};}
 function rowToVermietung(r){return{...r.data,id:r.id,status:r.status||(r.data&&r.data.status)||"Aktiv",erstellt:r.erstellt};}
 function rowToMietrad(r){return{...r.data,id:r.id,status:r.status||(r.data&&r.data.status)||"Verfügbar",erstellt:r.erstellt};}
 function rowToVerkauf(r){return{...r.data,id:r.id,status:r.status||(r.data&&r.data.status)||"Abgeschlossen",erstellt:r.erstellt};}
@@ -1006,6 +1010,7 @@ export default function DrahteselApp() {
   });
   const [kunden,setKunden]=useState([]);
   const [envanter,setEnvanter]=useState([]);
+  const [ersatzteile,setErsatzteile]=useState([]);
   const [vermietungen,setVermietungen]=useState([]);
   const [mietraeder,setMietraeder]=useState([]);
   const [verkaeufe,setVerkaeufe]=useState([]);
@@ -1105,8 +1110,9 @@ export default function DrahteselApp() {
     if (!benutzer) return;
     setLaden(true);
     try {
-      const [kR,bR,aR,rR,eR,vR,mR,vkR] = await Promise.all([
+      const [kR,bR,aR,rR,eR,vR,mR,vkR,etR] = await Promise.all([
         dbGet("kunden"), dbGet("bisikletler"), dbGet("auftraege"), dbGet("rechnungen"), dbGet("envanter"), dbGet("vermietungen"), dbGet("mietraeder"), dbGet("verkaeufe"),
+        dbGet("ersatzteile").catch(()=>[]),
       ]);
       const neueKunden=kR.map(rowToKunde);
       const neueAuftraege=aR.map(rowToAuftrag);
@@ -1118,6 +1124,7 @@ export default function DrahteselApp() {
       setVermietungen((vR||[]).map(rowToVermietung));
       setMietraeder((mR||[]).map(rowToMietrad));
       setVerkaeufe((vkR||[]).map(rowToVerkauf));
+      setErsatzteile((etR||[]).map(rowToErsatzteil));
       setSelKunde(prev=>prev?neueKunden.find(k=>k.id===prev.id)||prev:null);
       setSelAuftrag(prev=>prev?neueAuftraege.find(a=>a.id===prev.id)||prev:null);
       // Deep-link: QR ?a=NR (veya #a=NR / ?auftrag=NR) → ilgili Auftrag'ı aç (yalnızca ilk yüklemede)
@@ -1285,6 +1292,22 @@ export default function DrahteselApp() {
   async function envanterLoeschen(id) {
     await dbDelete("envanter",id);
     setEnvanter(p=>p.filter(x=>x.id!==id));
+  }
+
+  async function ersatzteilHinzufuegen(e) {
+    const id=genId(); const erstellt=heute();
+    const neu={...e,id,erstellt};
+    await dbInsert("ersatzteile",{id,erstellt,data:{...e}});
+    setErsatzteile(p=>[neu,...p]); return neu;
+  }
+  async function ersatzteilAktualisieren(e) {
+    const {id,erstellt,...rest}=e;
+    await dbUpdate("ersatzteile",id,{data:{...rest}});
+    setErsatzteile(p=>p.map(x=>x.id===id?e:x));
+  }
+  async function ersatzteilLoeschen(id) {
+    await dbDelete("ersatzteile",id);
+    setErsatzteile(p=>p.filter(x=>x.id!==id));
   }
 
   async function vermietungHinzufuegen(v) {
@@ -1526,7 +1549,8 @@ export default function DrahteselApp() {
       {sidebarOffen&&<Sidebar screen={screen} setScreen={(s)=>{setScreen(s);if(isMobile)setSidebarOffen(false);}} benutzer={benutzer} auftraege={auftraege}
         aktivVermietung={vermietungen.filter(v=>v.status==="Aktiv").length}
         wartungAnzahl={countWartungFaellig(bisikletler,auftraege)}
-        onLogout={async()=>{await supaSignOut();setBenutzer(null);setScreen("login");setKunden([]);setAuftraege([]);setRechnungen([]);setBisikletler([]);setEnvanter([]);setVermietungen([]);setMietraeder([]);setVerkaeufe([]);}}
+        ersatzteilNiedrig={countErsatzteilNiedrig(ersatzteile)}
+        onLogout={async()=>{await supaSignOut();setBenutzer(null);setScreen("login");setKunden([]);setAuftraege([]);setRechnungen([]);setBisikletler([]);setEnvanter([]);setVermietungen([]);setMietraeder([]);setVerkaeufe([]);setErsatzteile([]);}}
         isMobile={isMobile} onClose={()=>setSidebarOffen(false)}/>}
       {/* Hamburger — sadece sidebar kapalıyken göster */}
       {!sidebarOffen&&<button onClick={()=>setSidebarOffen(true)}
@@ -1570,7 +1594,7 @@ export default function DrahteselApp() {
             ))}
           </div>
         )}
-        {screen==="dashboard"&&<Dashboard kunden={kunden} auftraege={auftraege} rechnungen={rechnungen} envanter={envanter} vermietungen={vermietungen} verkaeufe={verkaeufe} bisikletler={bisikletler} benutzer={benutzer} setScreen={setScreen}/>}
+        {screen==="dashboard"&&<Dashboard kunden={kunden} auftraege={auftraege} rechnungen={rechnungen} envanter={envanter} vermietungen={vermietungen} verkaeufe={verkaeufe} bisikletler={bisikletler} ersatzteile={ersatzteile} benutzer={benutzer} setScreen={setScreen}/>}
         {screen==="auftraege"&&<AlleAuftraege auftraege={auftraege} kunden={kunden}
           onDetail={(a)=>{setSelAuftrag(a);const k=kunden.find(k=>k.id===a.kundeId);setSelKunde(k||{id:a.kundeId,vorname:a.kundeVorname,nachname:a.kundeNachname,kdNr:a.kundeKdNr});setSelBisiklet(null);setPrevScreen("auftraege");setBreadcrumb([{screen:"auftraege",label:"Aufträge"},{screen:"auftrag-detail",label:`#${a.nummer}`}]);setScreen("auftrag-detail");}}
           onKundeDetail={(k)=>{if(k){setSelKunde(k);setBreadcrumb([{screen:"auftraege",label:"Aufträge"},{screen:"kunde-detail",label:`${k.nachname}, ${k.vorname}`}]);setScreen("kunde-detail");}}}/>}
@@ -1680,6 +1704,14 @@ export default function DrahteselApp() {
           onEkle={async(e)=>{try{await envanterHinzufuegen(e);showToast("Bisiklet eklendi!");}catch(err){showToast("Hata: "+err.message,"err");}}}
           onGuncelle={async(e)=>{try{await envanterAktualisieren(e);showToast("Güncellendi!");}catch(err){showToast("Hata","err");}}}
           onSil={async(id)=>{try{await envanterLoeschen(id);showToast("Silindi.");}catch(err){showToast("Hata","err");}}}
+        />}
+        {screen==="ersatzteile"&&<ErsatzteilScreen
+          ersatzteile={ersatzteile}
+          showToast={showToast}
+          showConfirm={showConfirm}
+          onAdd={async(e)=>{await ersatzteilHinzufuegen(e);}}
+          onUpdate={async(e)=>{await ersatzteilAktualisieren(e);}}
+          onDelete={async(id)=>{await ersatzteilLoeschen(id);}}
         />}
         {screen==="vermietung"&&<VermietungScreen
           vermietungen={vermietungen}
@@ -1910,7 +1942,7 @@ function KundeSelbsteintragenScreen({onSave,onBack}){
     </div>
   );
 }
-function Sidebar({screen,setScreen,benutzer,onLogout,auftraege,isMobile,onClose,aktivVermietung,wartungAnzahl}){
+function Sidebar({screen,setScreen,benutzer,onLogout,auftraege,isMobile,onClose,aktivVermietung,wartungAnzahl,ersatzteilNiedrig}){
   const offene=auftraege.filter(a=>!["Abgerechnet","Abgeholt"].includes(a.status)).length;
   const nav=[
     {id:"dashboard",label:"Dashboard",icon:"⊞"},
@@ -1921,6 +1953,7 @@ function Sidebar({screen,setScreen,benutzer,onLogout,auftraege,isMobile,onClose,
     {id:"rechnungen",label:"Rechnungen",icon:"🧾"},
     {id:"raporlama",label:"Raporlama",icon:"📊"},
     {id:"envanter",label:"Fahrrad-Lager",icon:"🏪"},
+    {id:"ersatzteile",label:"Ersatzteile",icon:"🔩",badge:ersatzteilNiedrig||null},
     {id:"verkauf",label:"Verkauf",icon:"💰"},
     {id:"vermietung",label:"Vermietung",icon:"🔑",badge:aktivVermietung||null},
     {id:"mietraeder",label:"Mieträder",icon:"🚲"},
@@ -1970,7 +2003,7 @@ function Sidebar({screen,setScreen,benutzer,onLogout,auftraege,isMobile,onClose,
     </aside>
   );
 }
-function Dashboard({kunden,auftraege,rechnungen,envanter,vermietungen,verkaeufe,bisikletler,benutzer,setScreen}){
+function Dashboard({kunden,auftraege,rechnungen,envanter,vermietungen,verkaeufe,bisikletler,ersatzteile,benutzer,setScreen}){
   const gesamt=useMemo(()=>rechnungen.reduce((s,r)=>s+(r.brutto||0),0),[rechnungen]);
   const offene=useMemo(()=>auftraege.filter(a=>["Neu","In Arbeit"].includes(a.status)),[auftraege]);
   const fertige=useMemo(()=>auftraege.filter(a=>a.status==="Fertig"),[auftraege]);
@@ -2007,6 +2040,7 @@ function Dashboard({kunden,auftraege,rechnungen,envanter,vermietungen,verkaeufe,
           {label:"Aktive Vermietungen",wert:aktiveVermietung.length,icon:"🔑",farbe:COLORS.purple,click:()=>setScreen("vermietung")},
           {label:"Verkäufe (Monat)",wert:verkaufDiesenMonat.length,icon:"💰",farbe:COLORS.teal,click:()=>setScreen("verkauf")},
             {label:"Wartung fällig",wert:countWartungFaellig(bisikletler,auftraege),icon:"🔔",farbe:COLORS.orange,click:()=>setScreen("wartung")},
+            {label:"Ersatzteile niedrig",wert:countErsatzteilNiedrig(ersatzteile),icon:"🔩",farbe:COLORS.red,click:()=>setScreen("ersatzteile")},
           {label:"Abgeholt (heute)",wert:auftraege.filter(a=>a.status==="Abgeholt"&&a.erstellt===heute()).length,icon:"📦",farbe:"#6b7280"},
         ].map(s=>(
           <div key={s.label} onClick={s.click} style={{background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:12,padding:"18px 20px",cursor:s.click?"pointer":"default"}}>
@@ -3975,6 +4009,116 @@ function KatalogScreen(){
 }
 
 // ─── EINSTELLUNGEN ────────────────────────────────────────────────────────────
+function ErsatzteilForm({item,onSave,onAbbruch,showToast,kategorien}){
+  const [form,setForm]=useState(item||{bezeichnung:"",kategorie:"",lagerort:"",bestand:"",mindestbestand:"",notiz:""});
+  const F=(k,v)=>setForm(p=>({...p,[k]:v}));
+  const [saving,setSaving]=useState(false);
+  async function speichern(){
+    if(saving)return;
+    if(!(form.bezeichnung||"").trim()){showToast("Bitte eine Bezeichnung eingeben.","err");return;}
+    setSaving(true);
+    try{await onSave({...form,bezeichnung:form.bezeichnung.trim(),bestand:parseInt(form.bestand)||0,mindestbestand:parseInt(form.mindestbestand)||0});}
+    catch(e){showToast("Fehler: "+(e.message||e),"err");setSaving(false);}
+  }
+  return(
+    <div style={{maxWidth:560}}>
+      <h2 style={{marginBottom:18}}>{item?"🔩 Ersatzteil bearbeiten":"🔩 Neues Ersatzteil"}</h2>
+      <div style={{marginBottom:12}}><label style={labelStyle}>Bezeichnung *</label>
+        <input value={form.bezeichnung} onChange={e=>F("bezeichnung",e.target.value)} placeholder="z.B. Bremsbelag Shimano XT" style={inputStyle}/></div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
+        <div><label style={labelStyle}>Kategorie</label>
+          <input list="et-kat-liste" value={form.kategorie} onChange={e=>F("kategorie",e.target.value)} placeholder="z.B. Bremsen" style={inputStyle}/>
+          <datalist id="et-kat-liste">{(kategorien||[]).map(k=><option key={k} value={k}/>)}</datalist></div>
+        <div><label style={labelStyle}>Lagerort / Regal</label>
+          <input value={form.lagerort} onChange={e=>F("lagerort",e.target.value)} placeholder="z.B. Regal B3" style={inputStyle}/></div>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:8}}>
+        <div><label style={labelStyle}>Bestand (Stück)</label>
+          <input type="number" min={0} inputMode="numeric" value={form.bestand} onChange={e=>F("bestand",e.target.value)} placeholder="0" style={inputStyle}/></div>
+        <div><label style={labelStyle}>Mindestbestand</label>
+          <input type="number" min={0} inputMode="numeric" value={form.mindestbestand} onChange={e=>F("mindestbestand",e.target.value)} placeholder="z.B. 2" style={inputStyle}/></div>
+      </div>
+      <div style={{fontSize:11,color:COLORS.muted,marginBottom:14}}>Fällt der Bestand auf oder unter den Mindestbestand, wird das Teil als „niedrig" markiert. 0 = keine Warnung.</div>
+      <div style={{marginBottom:16}}><label style={labelStyle}>Notiz</label>
+        <textarea value={form.notiz} onChange={e=>F("notiz",e.target.value)} rows={2} style={{...inputStyle,resize:"vertical"}}/></div>
+      <div style={{display:"flex",gap:12}}>
+        <button disabled={saving} onClick={speichern} style={{...btnPrimary,opacity:saving?.6:1}}>{saving?"Speichert…":"💾 Speichern"}</button>
+        <button onClick={onAbbruch} style={btnSecondary}>Abbrechen</button>
+      </div>
+    </div>
+  );
+}
+function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showConfirm}){
+  const [ansicht,setAnsicht]=useState("liste");
+  const [sel,setSel]=useState(null);
+  const [suche,setSuche]=useState("");
+  const [katFilter,setKatFilter]=useState("alle");
+  const [nurNiedrig,setNurNiedrig]=useState(false);
+  const kategorien=[...new Set((ersatzteile||[]).map(e=>e.kategorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const istNiedrig=(e)=>Number(e.mindestbestand)>0&&Number(e.bestand||0)<=Number(e.mindestbestand);
+
+  if(ansicht==="neu") return <ErsatzteilForm kategorien={kategorien} showToast={showToast}
+    onSave={async(e)=>{await onAdd(e);showToast("Ersatzteil gespeichert!");setAnsicht("liste");}}
+    onAbbruch={()=>setAnsicht("liste")}/>;
+  if(ansicht==="bearbeiten"&&sel) return <ErsatzteilForm item={sel} kategorien={kategorien} showToast={showToast}
+    onSave={async(e)=>{await onUpdate({...e,id:sel.id,erstellt:sel.erstellt});showToast("Gespeichert!");setAnsicht("liste");}}
+    onAbbruch={()=>setAnsicht("liste")}/>;
+
+  const gefiltert=(ersatzteile||[]).filter(e=>{
+    const s=!suche||`${e.bezeichnung||""} ${e.kategorie||""} ${e.lagerort||""}`.toLowerCase().includes(suche.toLowerCase());
+    const k=katFilter==="alle"||e.kategorie===katFilter;
+    const n=!nurNiedrig||istNiedrig(e);
+    return s&&k&&n;
+  }).sort((a,b)=>(a.bezeichnung||"").localeCompare(b.bezeichnung||""));
+  const niedrigAnzahl=(ersatzteile||[]).filter(istNiedrig).length;
+
+  async function mengeAendern(e,delta){
+    const neu=Math.max(0,Number(e.bestand||0)+delta);
+    try{await onUpdate({...e,bestand:neu});}catch(err){showToast("Fehler beim Speichern.","err");}
+  }
+
+  return(
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12,flexWrap:"wrap",gap:10}}>
+        <h2 style={{margin:0}}>🔩 Ersatzteile</h2>
+        <button onClick={()=>setAnsicht("neu")} style={btnPrimary}>+ Neues Ersatzteil</button>
+      </div>
+      {niedrigAnzahl>0&&<div onClick={()=>setNurNiedrig(v=>!v)} style={{cursor:"pointer",background:`${COLORS.orange}18`,border:`1px solid ${COLORS.orange}55`,color:COLORS.orange,borderRadius:10,padding:"8px 14px",marginBottom:14,fontSize:13,fontWeight:600}}>⚠️ {niedrigAnzahl} Teil(e) mit niedrigem Bestand {nurNiedrig?"· Filter aktiv (tippen zum Lösen)":"· tippen zum Filtern"}</div>}
+      <input placeholder="🔍 Suchen (Bezeichnung, Kategorie, Lagerort)…" value={suche} onChange={e=>setSuche(e.target.value)} style={{...inputStyle,marginBottom:12}}/>
+      {kategorien.length>0&&<div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>
+        <button onClick={()=>setKatFilter("alle")} style={{...btnSecondary,fontSize:12,color:katFilter==="alle"?COLORS.accent:COLORS.muted,borderColor:katFilter==="alle"?COLORS.accent:COLORS.border}}>Alle</button>
+        {kategorien.map(k=><button key={k} onClick={()=>setKatFilter(k)} style={{...btnSecondary,fontSize:12,color:katFilter===k?COLORS.accent:COLORS.muted,borderColor:katFilter===k?COLORS.accent:COLORS.border}}>{k}</button>)}
+      </div>}
+      {gefiltert.length===0&&<div style={{color:COLORS.muted,fontSize:14,padding:"30px 0",textAlign:"center"}}>{(ersatzteile||[]).length===0?"Noch keine Ersatzteile. Mit „+ Neues Ersatzteil\" anlegen.":"Keine Treffer."}</div>}
+      <div style={{display:"flex",flexDirection:"column",gap:8}}>
+        {gefiltert.map(e=>{
+          const niedrig=istNiedrig(e);
+          return(
+            <div key={e.id} style={{background:COLORS.card,border:`1px solid ${niedrig?COLORS.orange+"66":COLORS.border}`,borderRadius:12,padding:"12px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+              <div style={{minWidth:0,flex:1,cursor:"pointer"}} onClick={()=>{setSel(e);setAnsicht("bearbeiten");}}>
+                <div style={{fontWeight:700,fontSize:14}}>{e.bezeichnung}</div>
+                <div style={{color:COLORS.muted,fontSize:12,marginTop:2}}>
+                  {e.kategorie&&<span>{e.kategorie}</span>}
+                  {e.lagerort&&<span>{e.kategorie?" · ":""}📍 {e.lagerort}</span>}
+                  {niedrig&&<span style={{color:COLORS.orange,fontWeight:600}}>{(e.kategorie||e.lagerort)?" · ":""}⚠️ niedrig</span>}
+                </div>
+              </div>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <button onClick={()=>mengeAendern(e,-1)} style={{...btnSecondary,width:34,height:34,padding:0,fontSize:18,lineHeight:1}}>−</button>
+                <div style={{minWidth:56,textAlign:"center"}}>
+                  <div style={{fontWeight:700,fontSize:16,color:niedrig?COLORS.orange:COLORS.text}}>{Number(e.bestand||0)}</div>
+                  <div style={{fontSize:10,color:COLORS.muted}}>Stück{Number(e.mindestbestand)>0?` / min ${e.mindestbestand}`:""}</div>
+                </div>
+                <button onClick={()=>mengeAendern(e,1)} style={{...btnSecondary,width:34,height:34,padding:0,fontSize:18,lineHeight:1}}>+</button>
+                <button onClick={()=>showConfirm(`„${e.bezeichnung}" löschen?`,async()=>{try{await onDelete(e.id);showToast("Gelöscht.");}catch(err){showToast("Fehler.","err");}},{icon:"🗑️",okLabel:"Löschen"})} style={{...btnSecondary,width:34,height:34,padding:0,fontSize:14,color:COLORS.red,borderColor:COLORS.red+"55"}}>🗑</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 function SucheScreen({kunden,bisikletler,rechnungen,envanter,onKunde,onBisiklet,onRechnung}){
   const [q,setQ]=useState("");
   const qq=q.trim().toLowerCase();
