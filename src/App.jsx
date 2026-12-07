@@ -1448,6 +1448,18 @@ export default function DrahteselApp() {
   }
 
   async function rechnungLoeschen(id) {
+    // Bağlı Ersatzteil stoğunu geri ekle (fatura iptal/silme)
+    try{
+      const r=rechnungen.find(x=>x.id===id);
+      if(r&&r.positionen){
+        const rueck={};
+        r.positionen.forEach(p=>{if(p.ersatzteilId)rueck[p.ersatzteilId]=(rueck[p.ersatzteilId]||0)+(Number(p.menge)||0);});
+        for(const tid of Object.keys(rueck)){
+          const teil=ersatzteile.find(t=>t.id===tid);
+          if(teil)await ersatzteilAktualisieren({...teil,bestand:Number(teil.bestand||0)+rueck[tid]});
+        }
+      }
+    }catch(e){}
     await dbDelete("rechnungen",id);
     setRechnungen(p=>p.filter(x=>x.id!==id));
   }
@@ -1640,6 +1652,7 @@ export default function DrahteselApp() {
           kunde={selKunde}
           bisiklet={selBisiklet}
           bisikletler={bisikletler.filter(b=>b.kundeId===selKunde.id)}
+          ersatzteile={ersatzteile}
           auftragNr={naechsteNr(auftraege,"nummer",1000)}
           onSave={async(a)=>{
             try{
@@ -1656,6 +1669,7 @@ export default function DrahteselApp() {
           auftrag={selAuftrag}
           isMobile={isMobile}
           kunde={kunden.find(k=>k.id===selAuftrag.kundeId)||{}}
+          ersatzteile={ersatzteile}
           rechnungNrVorschlag={naechsteBelegNr()}
           onLoeschen={async(id)=>{try{await auftragLoeschen(id);setAuftraege(p=>p.filter(x=>x.id!==id));setScreen("auftraege");showToast("Auftrag gelöscht.");}catch(e){showToast("Fehler beim Löschen: "+e.message,"err");}}}
           onAktualisieren={async(a)=>{try{await auftragAktualisieren(a);setSelAuftrag(a);setAuftraege(p=>p.map(x=>x.id===a.id?{...x,...a}:x));showToast("Gespeichert!");}catch(e){showToast("Fehler: "+e.message,"err");}}}
@@ -1674,6 +1688,15 @@ export default function DrahteselApp() {
                 mwst:calcMwst(a.brutto),bezahlung:a.bezahlung||"Bar",fahrradModell:a.fahrradModell,
                 kundeVorname:k.vorname,kundeNachname:k.nachname,kundeKdNr:kdNr,
               },abgeholt);
+              // Lagerbestand für verknüpfte Ersatzteile abziehen (pro Teil zusammengefasst)
+              try{
+                const abzug={};
+                (a.positionen||[]).forEach(p=>{if(p.ersatzteilId)abzug[p.ersatzteilId]=(abzug[p.ersatzteilId]||0)+(Number(p.menge)||0);});
+                for(const tid of Object.keys(abzug)){
+                  const teil=ersatzteile.find(t=>t.id===tid);
+                  if(teil)await ersatzteilAktualisieren({...teil,bestand:Math.max(0,Number(teil.bestand||0)-abzug[tid])});
+                }
+              }catch(e){}
               setSelRechnung(neu);showToast("Rechnung erstellt!");setScreen("rechnung-detail");
             }catch(e){showToast("Fehler: "+e.message,"err");}
           }}
@@ -2184,7 +2207,29 @@ function AlleAuftraege({auftraege,kunden,onDetail,onKundeDetail}){
 }
 
 // ─── NEU AUFTRAG FORM ─────────────────────────────────────────────────────────
-function NeuAuftragForm({kunde,bisiklet,bisikletler,auftragNr,onSave,onAbbruch,isMobile,showToast}){
+function ErsatzteilPicker({ersatzteile,onPick}){
+  const [q,setQ]=useState("");
+  const liste=(ersatzteile||[]).filter(e=>!q||`${e.bezeichnung||""} ${e.kategorie||""} ${e.lagerort||""}`.toLowerCase().includes(q.toLowerCase())).sort((a,b)=>(a.bezeichnung||"").localeCompare(b.bezeichnung||""));
+  return(
+    <div style={{background:COLORS.surface,border:`1px solid ${COLORS.teal}`,borderRadius:10,padding:12,marginBottom:12}}>
+      <input autoFocus placeholder="Ersatzteil suchen …" value={q} onChange={e=>setQ(e.target.value)} style={{...inputStyle,marginBottom:8,fontSize:13}}/>
+      <div style={{maxHeight:240,overflowY:"auto",display:"flex",flexDirection:"column",gap:4}}>
+        {liste.length===0&&<div style={{color:COLORS.muted,fontSize:12,padding:8,textAlign:"center"}}>{(ersatzteile||[]).length?"Keine Treffer.":"Noch keine Ersatzteile angelegt."}</div>}
+        {liste.map(e=>{
+          const leer=Number(e.bestand||0)<=0;
+          return(
+            <div key={e.id} onClick={()=>onPick(e)} style={{cursor:"pointer",padding:"7px 10px",borderRadius:8,background:COLORS.card,display:"flex",justifyContent:"space-between",gap:8,fontSize:13,alignItems:"center"}}
+              onMouseEnter={ev=>{ev.currentTarget.style.background=`${COLORS.teal}18`;}} onMouseLeave={ev=>{ev.currentTarget.style.background=COLORS.card;}}>
+              <span style={{minWidth:0}}>{e.bezeichnung}{e.lagerort?` · 📍${e.lagerort}`:""}</span>
+              <span style={{color:leer?COLORS.red:COLORS.muted,whiteSpace:"nowrap",fontSize:12}}>{Number(e.verkaufspreis)>0?formatEuro(e.verkaufspreis)+" · ":""}Lager: {Number(e.bestand||0)}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+function NeuAuftragForm({kunde,bisiklet,bisikletler,auftragNr,onSave,onAbbruch,isMobile,showToast,ersatzteile}){
   const [saving,setSaving]=useState(false);
   const [form,setForm]=useState({
     fahrradModell:bisiklet?`${bisiklet.marke||""} ${bisiklet.modell||""}`.trim():"",
@@ -2196,8 +2241,9 @@ function NeuAuftragForm({kunde,bisiklet,bisikletler,auftragNr,onSave,onAbbruch,i
   });
   const [katalogOffen,setKatalogOffen]=useState(false);
   const [katalogSuche,setKatalogSuche]=useState("");
+  const [teilePickerOffen,setTeilePickerOffen]=useState(false);
   const F=(k,v)=>setForm(p=>({...p,[k]:v}));
-  function addPos(name="",preis=0,menge=1){setForm(p=>({...p,positionen:[...p.positionen,{id:genId(),beschreibung:name,einzelpreis:preis,menge}]}));}
+  function addPos(name="",preis=0,menge=1,ersatzteilId=null){setForm(p=>({...p,positionen:[...p.positionen,{id:genId(),beschreibung:name,einzelpreis:preis,menge,...(ersatzteilId?{ersatzteilId}:{})}]}));}
   function updatePos(id,k,v){setForm(p=>({...p,positionen:p.positionen.map(x=>x.id===id?{...x,[k]:k==="einzelpreis"||k==="menge"?parseFloat(v)||0:v}:x)}));}
   function delPos(id){setForm(p=>({...p,positionen:p.positionen.filter(x=>x.id!==id)}));}
   const brutto=form.positionen.reduce((s,p)=>s+p.einzelpreis*p.menge,0);
@@ -2267,7 +2313,9 @@ function NeuAuftragForm({kunde,bisiklet,bisikletler,auftragNr,onSave,onAbbruch,i
       <div style={{display:"flex",gap:10,marginBottom:16}}>
         <button onClick={()=>addPos()} style={btnSecondary}>+ Manuell</button>
         <button onClick={()=>setKatalogOffen(p=>!p)} style={{...btnSecondary,color:COLORS.accent,borderColor:COLORS.accent}}>📋 Aus Katalog</button>
+        <button onClick={()=>setTeilePickerOffen(p=>!p)} style={{...btnSecondary,color:COLORS.teal,borderColor:COLORS.teal}}>🔩 Teil aus Lager</button>
       </div>
+      {teilePickerOffen&&<ErsatzteilPicker ersatzteile={ersatzteile} onPick={(e)=>{addPos(e.bezeichnung,Number(e.verkaufspreis)||0,1,e.id);setTeilePickerOffen(false);}}/>}
       {katalogOffen&&(
         <div style={{background:COLORS.surface,border:`1px solid ${COLORS.accent}`,borderRadius:12,padding:16,marginBottom:16,maxHeight:300,overflowY:"auto"}}>
           <input placeholder="Leistung suchen …" value={katalogSuche} onChange={e=>setKatalogSuche(e.target.value)} style={{...inputStyle,marginBottom:12,width:"100%",boxSizing:"border-box"}}/>
@@ -2350,7 +2398,7 @@ function WaMessageEditor({template,kunde,auftrag}){
   );
 }
 
-function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungErstellen,onLoeschen,onAktualisieren,onAbbruch,showToast,showConfirm,isMobile,onKundeDetail,rechnungNrVorschlag}){
+function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungErstellen,onLoeschen,onAktualisieren,onAbbruch,showToast,showConfirm,isMobile,onKundeDetail,rechnungNrVorschlag,ersatzteile}){
   const [notizen,setNotizen]=useState((auftrag&&auftrag.notizen)||"");
   const [waTemplate,setWaTemplate]=useState(null);
   const [zahlungModal,setZahlungModal]=useState(false);
@@ -2361,11 +2409,12 @@ function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungE
   const [posEditModus,setPosEditModus]=useState(false);
   const [editPositionen,setEditPositionen]=useState((auftrag&&auftrag.positionen)||[]);
   const [posKatalogOffen,setPosKatalogOffen]=useState(false);
+  const [teilePickerEditOffen,setTeilePickerEditOffen]=useState(false);
   const [posKatalogSuche,setPosKatalogSuche]=useState("");
   const printRef=useRef();
   const st=STATUS[(auftrag&&auftrag.status)]||STATUS["Neu"];
 
-  function addPosEdit(name="",preis=0,menge=1){setEditPositionen(p=>[...p,{id:genId(),beschreibung:name,einzelpreis:preis,menge}]);}
+  function addPosEdit(name="",preis=0,menge=1,ersatzteilId=null){setEditPositionen(p=>[...p,{id:genId(),beschreibung:name,einzelpreis:preis,menge,...(ersatzteilId?{ersatzteilId}:{})}]);}
   function updatePosEdit(id,k,v){setEditPositionen(p=>p.map(x=>x.id===id?{...x,[k]:k==="einzelpreis"||k==="menge"?parseFloat(v)||0:v}:x));}
   function delPosEdit(id){setEditPositionen(p=>p.filter(x=>x.id!==id));}
   const editBrutto=editPositionen.reduce((s,p)=>s+(p.einzelpreis||0)*(p.menge||1),0);
@@ -2726,12 +2775,14 @@ function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungE
               <div style={{display:"flex",gap:8,marginBottom:12,flexWrap:"wrap"}}>
                 <button onClick={()=>addPosEdit()} style={{...btnSecondary,fontSize:12,padding:"6px 12px"}}>+ Manuell</button>
                 <button onClick={()=>setPosKatalogOffen(p=>!p)} style={{...btnSecondary,fontSize:12,padding:"6px 12px",color:COLORS.accent,borderColor:COLORS.accent}}>📋 Aus Katalog</button>
+                <button onClick={()=>setTeilePickerEditOffen(p=>!p)} style={{...btnSecondary,fontSize:12,padding:"6px 12px",color:COLORS.teal,borderColor:COLORS.teal}}>🔩 Teil aus Lager</button>
                 <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:8}}>
                   <span style={{color:COLORS.muted,fontSize:12}}>Gesamt:</span>
                   <span style={{fontFamily:"'IBM Plex Mono'",fontWeight:700,color:COLORS.accent}}>{formatEuro(editBrutto)}</span>
                 </div>
               </div>
 
+              {teilePickerEditOffen&&<ErsatzteilPicker ersatzteile={ersatzteile} onPick={(e)=>{addPosEdit(e.bezeichnung,Number(e.verkaufspreis)||0,1,e.id);setTeilePickerEditOffen(false);}}/>}
               {posKatalogOffen&&(
                 <div style={{background:COLORS.surface,border:`1px solid ${COLORS.accent}`,borderRadius:10,padding:12,marginBottom:12,maxHeight:260,overflowY:"auto"}}>
                   <input placeholder="Leistung suchen …" value={posKatalogSuche} onChange={e=>setPosKatalogSuche(e.target.value)} style={{...inputStyle,marginBottom:10,width:"100%",boxSizing:"border-box"}}/>
@@ -4010,14 +4061,14 @@ function KatalogScreen(){
 
 // ─── EINSTELLUNGEN ────────────────────────────────────────────────────────────
 function ErsatzteilForm({item,onSave,onAbbruch,showToast,kategorien}){
-  const [form,setForm]=useState(item||{bezeichnung:"",kategorie:"",lagerort:"",bestand:"",mindestbestand:"",notiz:""});
+  const [form,setForm]=useState(item||{bezeichnung:"",kategorie:"",lagerort:"",bestand:"",mindestbestand:"",einkaufspreis:"",verkaufspreis:"",notiz:""});
   const F=(k,v)=>setForm(p=>({...p,[k]:v}));
   const [saving,setSaving]=useState(false);
   async function speichern(){
     if(saving)return;
     if(!(form.bezeichnung||"").trim()){showToast("Bitte eine Bezeichnung eingeben.","err");return;}
     setSaving(true);
-    try{await onSave({...form,bezeichnung:form.bezeichnung.trim(),bestand:parseInt(form.bestand)||0,mindestbestand:parseInt(form.mindestbestand)||0});}
+    try{await onSave({...form,bezeichnung:form.bezeichnung.trim(),bestand:parseInt(form.bestand)||0,mindestbestand:parseInt(form.mindestbestand)||0,einkaufspreis:parseFloat(form.einkaufspreis)||0,verkaufspreis:parseFloat(form.verkaufspreis)||0});}
     catch(e){showToast("Fehler: "+(e.message||e),"err");setSaving(false);}
   }
   return(
@@ -4039,6 +4090,12 @@ function ErsatzteilForm({item,onSave,onAbbruch,showToast,kategorien}){
           <input type="number" min={0} inputMode="numeric" value={form.mindestbestand} onChange={e=>F("mindestbestand",e.target.value)} placeholder="z.B. 2" style={inputStyle}/></div>
       </div>
       <div style={{fontSize:11,color:COLORS.muted,marginBottom:14}}>Fällt der Bestand auf oder unter den Mindestbestand, wird das Teil als „niedrig" markiert. 0 = keine Warnung.</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14}}>
+        <div><label style={labelStyle}>Einkaufspreis (€)</label>
+          <input type="number" min={0} step={0.01} inputMode="decimal" value={form.einkaufspreis} onChange={e=>F("einkaufspreis",e.target.value)} placeholder="optional" style={inputStyle}/></div>
+        <div><label style={labelStyle}>Verkaufspreis (€)</label>
+          <input type="number" min={0} step={0.01} inputMode="decimal" value={form.verkaufspreis} onChange={e=>F("verkaufspreis",e.target.value)} placeholder="z.B. 24.90" style={inputStyle}/></div>
+      </div>
       <div style={{marginBottom:16}}><label style={labelStyle}>Notiz</label>
         <textarea value={form.notiz} onChange={e=>F("notiz",e.target.value)} rows={2} style={{...inputStyle,resize:"vertical"}}/></div>
       <div style={{display:"flex",gap:12}}>
@@ -4100,7 +4157,8 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
                 <div style={{color:COLORS.muted,fontSize:12,marginTop:2}}>
                   {e.kategorie&&<span>{e.kategorie}</span>}
                   {e.lagerort&&<span>{e.kategorie?" · ":""}📍 {e.lagerort}</span>}
-                  {niedrig&&<span style={{color:COLORS.orange,fontWeight:600}}>{(e.kategorie||e.lagerort)?" · ":""}⚠️ niedrig</span>}
+                  {Number(e.verkaufspreis)>0&&<span>{(e.kategorie||e.lagerort)?" · ":""}{formatEuro(e.verkaufspreis)}</span>}
+                  {niedrig&&<span style={{color:COLORS.orange,fontWeight:600}}>{(e.kategorie||e.lagerort||Number(e.verkaufspreis)>0)?" · ":""}⚠️ niedrig</span>}
                 </div>
               </div>
               <div style={{display:"flex",alignItems:"center",gap:8}}>
