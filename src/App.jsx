@@ -1457,12 +1457,16 @@ export default function DrahteselApp() {
     // Bağlı Ersatzteil stoğunu geri ekle (fatura iptal/silme)
     try{
       const r=rechnungen.find(x=>x.id===id);
-      if(r&&r.positionen){
-        const rueck={};
-        r.positionen.forEach(p=>{if(p.ersatzteilId)rueck[p.ersatzteilId]=(rueck[p.ersatzteilId]||0)+(Number(p.menge)||0);});
+      if(r){
+        let rueck={};
+        if(r.lagerAbzug&&typeof r.lagerAbzug==="object"){
+          rueck=r.lagerAbzug; // genau die tatsächlich abgezogene Menge
+        }else if(r.positionen){
+          r.positionen.forEach(p=>{if(p.ersatzteilId)rueck[p.ersatzteilId]=(rueck[p.ersatzteilId]||0)+(Number(p.menge)||0);});
+        }
         for(const tid of Object.keys(rueck)){
           const teil=ersatzteile.find(t=>t.id===tid);
-          if(teil)await ersatzteilAktualisieren({...teil,bestand:Number(teil.bestand||0)+rueck[tid]});
+          if(teil)await ersatzteilAktualisieren({...teil,bestand:Number(teil.bestand||0)+Number(rueck[tid]||0)});
         }
       }
     }catch(e){}
@@ -1688,19 +1692,28 @@ export default function DrahteselApp() {
               const kdNr=String(a.kundenNr||"").trim()||k.kdNr;
               // Kundennummer elle değiştirildiyse müşteri kaydını da güncelle (ileride de tutarlı kalsın)
               if(k.id&&kdNr&&kdNr!==k.kdNr){try{await kundeAktualisieren({...k,kdNr});}catch(e){}}
+              // Tatsächlich abzuziehende Ersatzteil-Mengen vorab berechnen (auf Bestand begrenzt) und mit der Rechnung speichern
+              const lagerAbzug={};
+              try{
+                const anf={};
+                (a.positionen||[]).forEach(p=>{if(p.ersatzteilId)anf[p.ersatzteilId]=(anf[p.ersatzteilId]||0)+(Number(p.menge)||0);});
+                for(const tid of Object.keys(anf)){
+                  const teil=ersatzteile.find(t=>t.id===tid);
+                  if(teil){const real=Math.min(anf[tid],Number(teil.bestand||0));if(real>0)lagerAbzug[tid]=real;}
+                }
+              }catch(e){}
               const neu=await rechnungHinzufuegen({
                 nummer:nr,kundeId:a.kundeId,auftragId:a.id,
                 positionen:a.positionen,brutto:a.brutto,netto:calcNetto(a.brutto),
                 mwst:calcMwst(a.brutto),bezahlung:a.bezahlung||"Bar",fahrradModell:a.fahrradModell,
                 kundeVorname:k.vorname,kundeNachname:k.nachname,kundeKdNr:kdNr,
+                lagerAbzug,
               },abgeholt);
-              // Lagerbestand für verknüpfte Ersatzteile abziehen (pro Teil zusammengefasst)
+              // Bestand genau um die gespeicherten Mengen abziehen
               try{
-                const abzug={};
-                (a.positionen||[]).forEach(p=>{if(p.ersatzteilId)abzug[p.ersatzteilId]=(abzug[p.ersatzteilId]||0)+(Number(p.menge)||0);});
-                for(const tid of Object.keys(abzug)){
+                for(const tid of Object.keys(lagerAbzug)){
                   const teil=ersatzteile.find(t=>t.id===tid);
-                  if(teil)await ersatzteilAktualisieren({...teil,bestand:Math.max(0,Number(teil.bestand||0)-abzug[tid])});
+                  if(teil)await ersatzteilAktualisieren({...teil,bestand:Math.max(0,Number(teil.bestand||0)-lagerAbzug[tid])});
                 }
               }catch(e){}
               setSelRechnung(neu);showToast("Rechnung erstellt!");setScreen("rechnung-detail");
