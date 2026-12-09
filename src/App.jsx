@@ -4146,7 +4146,7 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
   const [ansicht,setAnsicht]=useState("liste");
   const [sel,setSel]=useState(null);
   const [suche,setSuche]=useState("");
-  const [katFilter,setKatFilter]=useState("alle");
+  const [katSel,setKatSel]=useState("");
   const [nurNiedrig,setNurNiedrig]=useState(false);
   const kategorien=[...new Set((ersatzteile||[]).map(e=>e.kategorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const marken=[...new Set((ersatzteile||[]).map(e=>e.marke).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
@@ -4165,59 +4165,71 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
     onSave={async(e)=>{await onUpdate({...e,id:sel.id,erstellt:sel.erstellt});showToast("Gespeichert!");setAnsicht("liste");}}
     onAbbruch={()=>setAnsicht("liste")}/>;
 
-  const gefiltert=(ersatzteile||[]).filter(e=>{
-    const s=!suche||`${e.bezeichnung||""} ${e.marke||""} ${e.modell||""} ${e.groesse||""} ${e.kategorie||""} ${e.unterkategorie||""} ${e.lagerort||""}`.toLowerCase().includes(suche.toLowerCase());
-    const k=katFilter==="alle"||e.kategorie===katFilter;
-    const n=!nurNiedrig||istNiedrig(e);
-    return s&&k&&n;
-  }).sort((a,b)=>(a.bezeichnung||"").localeCompare(b.bezeichnung||""));
   const niedrigAnzahl=(ersatzteile||[]).filter(istNiedrig).length;
-
   async function mengeAendern(e,delta){
     const neu=Math.max(0,Number(e.bestand||0)+delta);
     try{await onUpdate({...e,bestand:neu});}catch(err){showToast("Fehler beim Speichern.","err");}
   }
-
+  const KAT_OHNE="(Ohne Kategorie)";
+  const sucheAktiv=suche.trim().length>0;
+  const trefferFn=(e)=>`${e.bezeichnung||""} ${e.marke||""} ${e.modell||""} ${e.groesse||""} ${e.kategorie||""} ${e.unterkategorie||""} ${e.lagerort||""}`.toLowerCase().includes(suche.toLowerCase());
+  const sortTeile=(arr)=>arr.slice().sort((a,b)=>ersatzteilName(a).localeCompare(ersatzteilName(b)));
+  const katGruppen={};
+  (ersatzteile||[]).forEach(e=>{const k=e.kategorie||KAT_OHNE;(katGruppen[k]=katGruppen[k]||[]).push(e);});
+  const katListe=Object.keys(katGruppen).sort((a,b)=>a===KAT_OHNE?1:b===KAT_OHNE?-1:a.localeCompare(b));
+  let anzeigeListe=null,titel=null,zurueck=null;
+  if(sucheAktiv){anzeigeListe=sortTeile((ersatzteile||[]).filter(trefferFn));titel=`🔍 „${suche.trim()}"`;}
+  else if(nurNiedrig){anzeigeListe=sortTeile((ersatzteile||[]).filter(istNiedrig));titel="⚠️ Niedriger Bestand";zurueck=()=>setNurNiedrig(false);}
+  else if(katSel){anzeigeListe=sortTeile(katGruppen[katSel]||[]);titel=(katSel===KAT_OHNE?"Ohne Kategorie":katSel);zurueck=()=>setKatSel("");}
+  const TeilRow=(e)=>{
+    const niedrig=istNiedrig(e);
+    return(
+      <div key={e.id} style={{background:COLORS.card,border:`1px solid ${niedrig?COLORS.orange+"66":COLORS.border}`,borderRadius:10,padding:"8px 12px",display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+        <div style={{minWidth:0,flex:1,cursor:"pointer"}} onClick={()=>{setSel(e);setAnsicht("bearbeiten");}}>
+          <div style={{fontWeight:600,fontSize:13,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ersatzteilName(e)}{niedrig&&<span style={{color:COLORS.orange}}> ⚠️</span>}</div>
+          <div style={{color:COLORS.muted,fontSize:11,marginTop:1,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{[e.unterkategorie,e.lagerort?`📍${e.lagerort}`:"",Number(e.verkaufspreis)>0?formatEuro(e.verkaufspreis):""].filter(Boolean).join(" · ")||"—"}</div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
+          <button onClick={()=>mengeAendern(e,-1)} style={{...btnSecondary,width:30,height:30,padding:0,fontSize:17,lineHeight:1}}>−</button>
+          <span style={{minWidth:24,textAlign:"center",fontWeight:700,fontSize:15,color:niedrig?COLORS.orange:COLORS.text}}>{Number(e.bestand||0)}</span>
+          <button onClick={()=>mengeAendern(e,1)} style={{...btnSecondary,width:30,height:30,padding:0,fontSize:17,lineHeight:1}}>+</button>
+          <button onClick={()=>showConfirm(`„${ersatzteilName(e)}" löschen?`,async()=>{try{await onDelete(e.id);showToast("Gelöscht.");}catch(err){showToast("Fehler.","err");}},{icon:"🗑️",okLabel:"Löschen"})} style={{...btnSecondary,width:30,height:30,padding:0,fontSize:13,color:COLORS.red,borderColor:COLORS.red+"55"}}>🗑</button>
+        </div>
+      </div>
+    );
+  };
   return(
     <div>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12,flexWrap:"wrap",gap:10}}>
         <h2 style={{margin:0}}>🔩 Ersatzteile</h2>
         <button onClick={()=>setAnsicht("neu")} style={btnPrimary}>+ Neues Ersatzteil</button>
       </div>
-      {niedrigAnzahl>0&&<div onClick={()=>setNurNiedrig(v=>!v)} style={{cursor:"pointer",background:`${COLORS.orange}18`,border:`1px solid ${COLORS.orange}55`,color:COLORS.orange,borderRadius:10,padding:"8px 14px",marginBottom:14,fontSize:13,fontWeight:600}}>⚠️ {niedrigAnzahl} Teil(e) mit niedrigem Bestand {nurNiedrig?"· Filter aktiv (tippen zum Lösen)":"· tippen zum Filtern"}</div>}
       <input placeholder="🔍 Suchen (Bezeichnung, Marke, Modell, Kategorie, Lagerort)…" value={suche} onChange={e=>setSuche(e.target.value)} style={{...inputStyle,marginBottom:12}}/>
-      {kategorien.length>0&&<div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>
-        <button onClick={()=>setKatFilter("alle")} style={{...btnSecondary,fontSize:12,color:katFilter==="alle"?COLORS.accent:COLORS.muted,borderColor:katFilter==="alle"?COLORS.accent:COLORS.border}}>Alle</button>
-        {kategorien.map(k=><button key={k} onClick={()=>setKatFilter(k)} style={{...btnSecondary,fontSize:12,color:katFilter===k?COLORS.accent:COLORS.muted,borderColor:katFilter===k?COLORS.accent:COLORS.border}}>{k}</button>)}
-      </div>}
-      {gefiltert.length===0&&<div style={{color:COLORS.muted,fontSize:14,padding:"30px 0",textAlign:"center"}}>{(ersatzteile||[]).length===0?"Noch keine Ersatzteile. Mit „+ Neues Ersatzteil\" anlegen.":"Keine Treffer."}</div>}
-      <div style={{display:"flex",flexDirection:"column",gap:8}}>
-        {gefiltert.map(e=>{
-          const niedrig=istNiedrig(e);
-          return(
-            <div key={e.id} style={{background:COLORS.card,border:`1px solid ${niedrig?COLORS.orange+"66":COLORS.border}`,borderRadius:12,padding:"12px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
-              <div style={{minWidth:0,flex:1,cursor:"pointer"}} onClick={()=>{setSel(e);setAnsicht("bearbeiten");}}>
-                <div style={{fontWeight:700,fontSize:14}}>{ersatzteilName(e)}</div>
-                <div style={{color:COLORS.muted,fontSize:12,marginTop:2}}>
-                  {e.kategorie&&<span>{e.kategorie}{e.unterkategorie?` › ${e.unterkategorie}`:""}</span>}
-                  {e.lagerort&&<span>{e.kategorie?" · ":""}📍 {e.lagerort}</span>}
-                  {Number(e.verkaufspreis)>0&&<span>{(e.kategorie||e.lagerort)?" · ":""}{formatEuro(e.verkaufspreis)}</span>}
-                  {niedrig&&<span style={{color:COLORS.orange,fontWeight:600}}>{(e.kategorie||e.lagerort||Number(e.verkaufspreis)>0)?" · ":""}⚠️ niedrig</span>}
-                </div>
+      {!sucheAktiv&&niedrigAnzahl>0&&<div onClick={()=>{setNurNiedrig(v=>!v);setKatSel("");}} style={{cursor:"pointer",background:nurNiedrig?COLORS.orange:`${COLORS.orange}18`,border:`1px solid ${COLORS.orange}${nurNiedrig?"":"55"}`,color:nurNiedrig?"#fff":COLORS.orange,borderRadius:10,padding:"8px 14px",marginBottom:14,fontSize:13,fontWeight:600}}>⚠️ {niedrigAnzahl} Teil(e) mit niedrigem Bestand{nurNiedrig?" · aktiv (tippen zum Schließen)":" · tippen zum Anzeigen"}</div>}
+      {(ersatzteile||[]).length===0&&<div style={{color:COLORS.muted,fontSize:14,padding:"40px 0",textAlign:"center"}}>Noch keine Ersatzteile. Mit „+ Neues Ersatzteil" anlegen.</div>}
+      {anzeigeListe!==null?(
+        <div>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+            {zurueck&&<button onClick={zurueck} style={{...btnSecondary,fontSize:13,padding:"6px 12px"}}>← Zurück</button>}
+            <div style={{fontWeight:700,fontSize:15}}>{titel} <span style={{color:COLORS.muted,fontWeight:400,fontSize:13}}>({anzeigeListe.length})</span></div>
+          </div>
+          {anzeigeListe.length===0?<div style={{color:COLORS.muted,fontSize:14,padding:"24px 0",textAlign:"center"}}>Keine Treffer.</div>:<div style={{display:"flex",flexDirection:"column",gap:6}}>{anzeigeListe.map(TeilRow)}</div>}
+        </div>
+      ):(ersatzteile||[]).length>0&&(
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(150px,1fr))",gap:10}}>
+          {katListe.map(kat=>{
+            const teile=katGruppen[kat];
+            const low=teile.filter(istNiedrig).length;
+            return(
+              <div key={kat} onClick={()=>setKatSel(kat)} style={{cursor:"pointer",background:COLORS.card,border:`1px solid ${low>0?COLORS.orange+"55":COLORS.border}`,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:4,minHeight:84,justifyContent:"center"}}>
+                <div style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{kat===KAT_OHNE?"Ohne Kategorie":kat}</div>
+                <div style={{color:COLORS.muted,fontSize:12}}>{teile.length} Teil{teile.length!==1?"e":""}</div>
+                {low>0&&<div style={{color:COLORS.orange,fontSize:12,fontWeight:600}}>⚠️ {low} niedrig</div>}
               </div>
-              <div style={{display:"flex",alignItems:"center",gap:8}}>
-                <button onClick={()=>mengeAendern(e,-1)} style={{...btnSecondary,width:34,height:34,padding:0,fontSize:18,lineHeight:1}}>−</button>
-                <div style={{minWidth:56,textAlign:"center"}}>
-                  <div style={{fontWeight:700,fontSize:16,color:niedrig?COLORS.orange:COLORS.text}}>{Number(e.bestand||0)}</div>
-                  <div style={{fontSize:10,color:COLORS.muted}}>Stück{Number(e.mindestbestand)>0?` / min ${e.mindestbestand}`:""}</div>
-                </div>
-                <button onClick={()=>mengeAendern(e,1)} style={{...btnSecondary,width:34,height:34,padding:0,fontSize:18,lineHeight:1}}>+</button>
-                <button onClick={()=>showConfirm(`„${e.bezeichnung}" löschen?`,async()=>{try{await onDelete(e.id);showToast("Gelöscht.");}catch(err){showToast("Fehler.","err");}},{icon:"🗑️",okLabel:"Löschen"})} style={{...btnSecondary,width:34,height:34,padding:0,fontSize:14,color:COLORS.red,borderColor:COLORS.red+"55"}}>🗑</button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
