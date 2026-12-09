@@ -4846,20 +4846,25 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
   // ── Pano (marka → model → bisiklet). Arama veya durum filtresi aktifken düz liste. ──
   const MARKE_OHNE="(Ohne Marke)";
   const MODELL_OHNE="(Ohne Modell)";
+  // Grup anahtarı: baştaki/sondaki + çift boşluk ve büyük/küçük harf farkını yok say; etiket için ilk görülen düzgün yazım.
+  const normKey=(s)=>(s==null?"":String(s)).trim().replace(/\s+/g," ").toLocaleLowerCase("de");
+  const dispVal=(s)=>(s==null?"":String(s)).trim().replace(/\s+/g," ");
   const boardAktiv=!suche&&filterDurum==="alle";
   const lagerBikes=envanter.filter(e=>e.durum!=="Satıldı");
-  const markeGruppen={};
-  lagerBikes.forEach(e=>{const m=e.marke||MARKE_OHNE;(markeGruppen[m]=markeGruppen[m]||[]).push(e);});
-  const markeListe=Object.keys(markeGruppen).sort((a,b)=>a===MARKE_OHNE?1:b===MARKE_OHNE?-1:a.localeCompare(b,"de"));
-  const modellGruppen={};
-  if(markeSel)(markeGruppen[markeSel]||[]).forEach(e=>{const m=e.modell||MODELL_OHNE;(modellGruppen[m]=modellGruppen[m]||[]).push(e);});
-  const modellListe=Object.keys(modellGruppen).sort((a,b)=>a===MODELL_OHNE?1:b===MODELL_OHNE?-1:a.localeCompare(b,"de"));
+  const markeGruppen={},markeLabelMap={};
+  lagerBikes.forEach(e=>{const raw=dispVal(e.marke);const k=raw?normKey(e.marke):MARKE_OHNE;(markeGruppen[k]=markeGruppen[k]||[]).push(e);if(k!==MARKE_OHNE&&!markeLabelMap[k])markeLabelMap[k]=raw;});
+  const markeText=(k)=>k===MARKE_OHNE?"Ohne Marke":(markeLabelMap[k]||k);
+  const markeListe=Object.keys(markeGruppen).sort((a,b)=>a===MARKE_OHNE?1:b===MARKE_OHNE?-1:markeText(a).localeCompare(markeText(b),"de"));
+  const modellGruppen={},modellLabelMap={};
+  if(markeSel)(markeGruppen[markeSel]||[]).forEach(e=>{const raw=dispVal(e.modell);const k=raw?normKey(e.modell):MODELL_OHNE;(modellGruppen[k]=modellGruppen[k]||[]).push(e);if(k!==MODELL_OHNE&&!modellLabelMap[k])modellLabelMap[k]=raw;});
+  const modellText=(k)=>k===MODELL_OHNE?"Ohne Modell":(modellLabelMap[k]||k);
+  const modellListe=Object.keys(modellGruppen).sort((a,b)=>a===MODELL_OHNE?1:b===MODELL_OHNE?-1:modellText(a).localeCompare(modellText(b),"de"));
   const zeigeModellBoard=boardAktiv&&markeSel&&!modellSel&&modellListe.length>=2;
-  const markeLabel=(markeSel===MARKE_OHNE?"Ohne Marke":markeSel);
+  const markeLabel=markeText(markeSel);
   const lagerRaus=()=>{setMarkeSel("");setModellSel("");};
   let listeQuelle=null,panoTitel=null,panoZurueck=null;
   if(!boardAktiv){listeQuelle=gefiltert;}
-  else if(markeSel&&modellSel){listeQuelle=sortBikes(modellGruppen[modellSel]||[]);panoTitel=markeLabel+" › "+(modellSel===MODELL_OHNE?"Ohne Modell":modellSel);panoZurueck=()=>setModellSel("");}
+  else if(markeSel&&modellSel){listeQuelle=sortBikes(modellGruppen[modellSel]||[]);panoTitel=markeLabel+" › "+modellText(modellSel);panoZurueck=()=>setModellSel("");}
   else if(markeSel&&!zeigeModellBoard){listeQuelle=sortBikes(markeGruppen[markeSel]||[]);panoTitel=markeLabel;panoZurueck=lagerRaus;}
 
   // Karton-Nr.: sabit numara. Stoktaki (Satıldı olmayan) bisikletlerde dolu numaralar; boşalan tekrar kullanılabilir.
@@ -4988,12 +4993,12 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
             <div style={{fontWeight:700,fontSize:15}}>{markeLabel} <span style={{color:COLORS.muted,fontWeight:400,fontSize:13}}>({(markeGruppen[markeSel]||[]).length})</span></div>
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:12}}>
-            {modellListe.map(m=>BoardTile(m,m===MODELL_OHNE?"Ohne Modell":m,modellGruppen[m],()=>setModellSel(m)))}
+            {modellListe.map(m=>BoardTile(m,modellText(m),modellGruppen[m],()=>setModellSel(m)))}
           </div>
         </div>
       ):lagerBikes.length>0?(
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:12}}>
-          {markeListe.map(m=>BoardTile(m,m===MARKE_OHNE?"Ohne Marke":m,markeGruppen[m],()=>{setMarkeSel(m);setModellSel("");}))}
+          {markeListe.map(m=>BoardTile(m,markeText(m),markeGruppen[m],()=>{setMarkeSel(m);setModellSel("");}))}
         </div>
       ):(
         <div style={{textAlign:"center",padding:48,color:COLORS.muted}}>
