@@ -4802,26 +4802,21 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
   const [selItem,setSelItem]=useState(null);
   const [filterDurum,setFilterDurum]=useState("alle");
   const [suche,setSuche]=useState("");
+  const [markeSel,setMarkeSel]=useState("");
+  const [modellSel,setModellSel]=useState("");
 
-  const gefiltert=[...envanter].filter(e=>{
-    const durumOk=filterDurum==="alle"||e.durum===filterDurum;
-    const sucheOk=!suche||`${e.marke||""} ${e.modell||""} ${e.farbe||""} ${e.rahmennummer||""} ${e.kartonNr?"karton "+e.kartonNr:""}`.toLowerCase().includes(suche.toLowerCase());
-    return durumOk&&sucheOk;
-  }).sort((a,b)=>{
+  const cmpBike=(a,b)=>{
     // 1. Satıldı en sona
     const aSatildi=a.durum==="Satıldı";
     const bSatildi=b.durum==="Satıldı";
     if(aSatildi&&!bSatildi) return 1;
     if(!aSatildi&&bSatildi) return -1;
-
     // 2. Marka
     const markeComp=(a.marke||"").localeCompare(b.marke||"","de");
     if(markeComp!==0) return markeComp;
-
     // 3. Model
     const modellComp=(a.modell||"").localeCompare(b.modell||"","de");
     if(modellComp!==0) return modellComp;
-
     // 4. Herren önce, Damen sonra
     const typOrder=t=>{
       if(!t) return 9;
@@ -4833,16 +4828,39 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
     };
     const typComp=typOrder(a.typ)-typOrder(b.typ);
     if(typComp!==0) return typComp;
-
     // 5. Renk
     const farbeComp=(a.farbe||"").localeCompare(b.farbe||"","de");
     if(farbeComp!==0) return farbeComp;
-
     // 6. Rahmengröße (sayısal)
     const aG=parseInt(a.rahmenGroesse)||0;
     const bG=parseInt(b.rahmenGroesse)||0;
     return aG-bG;
-  });
+  };
+  const sortBikes=(arr)=>arr.slice().sort(cmpBike);
+  const gefiltert=envanter.filter(e=>{
+    const durumOk=filterDurum==="alle"||e.durum===filterDurum;
+    const sucheOk=!suche||`${e.marke||""} ${e.modell||""} ${e.farbe||""} ${e.rahmennummer||""} ${e.kartonNr?"karton "+e.kartonNr:""}`.toLowerCase().includes(suche.toLowerCase());
+    return durumOk&&sucheOk;
+  }).sort(cmpBike);
+
+  // ── Pano (marka → model → bisiklet). Arama veya durum filtresi aktifken düz liste. ──
+  const MARKE_OHNE="(Ohne Marke)";
+  const MODELL_OHNE="(Ohne Modell)";
+  const boardAktiv=!suche&&filterDurum==="alle";
+  const lagerBikes=envanter.filter(e=>e.durum!=="Satıldı");
+  const markeGruppen={};
+  lagerBikes.forEach(e=>{const m=e.marke||MARKE_OHNE;(markeGruppen[m]=markeGruppen[m]||[]).push(e);});
+  const markeListe=Object.keys(markeGruppen).sort((a,b)=>a===MARKE_OHNE?1:b===MARKE_OHNE?-1:a.localeCompare(b,"de"));
+  const modellGruppen={};
+  if(markeSel)(markeGruppen[markeSel]||[]).forEach(e=>{const m=e.modell||MODELL_OHNE;(modellGruppen[m]=modellGruppen[m]||[]).push(e);});
+  const modellListe=Object.keys(modellGruppen).sort((a,b)=>a===MODELL_OHNE?1:b===MODELL_OHNE?-1:a.localeCompare(b,"de"));
+  const zeigeModellBoard=boardAktiv&&markeSel&&!modellSel&&modellListe.length>=2;
+  const markeLabel=(markeSel===MARKE_OHNE?"Ohne Marke":markeSel);
+  const lagerRaus=()=>{setMarkeSel("");setModellSel("");};
+  let listeQuelle=null,panoTitel=null,panoZurueck=null;
+  if(!boardAktiv){listeQuelle=gefiltert;}
+  else if(markeSel&&modellSel){listeQuelle=sortBikes(modellGruppen[modellSel]||[]);panoTitel=markeLabel+" › "+(modellSel===MODELL_OHNE?"Ohne Modell":modellSel);panoZurueck=()=>setModellSel("");}
+  else if(markeSel&&!zeigeModellBoard){listeQuelle=sortBikes(markeGruppen[markeSel]||[]);panoTitel=markeLabel;panoZurueck=lagerRaus;}
 
   // Karton-Nr.: sabit numara. Stoktaki (Satıldı olmayan) bisikletlerde dolu numaralar; boşalan tekrar kullanılabilir.
   const kartonBelegt=envanter.filter(e=>e.durum!=="Satıldı"&&e.kartonNr).map(e=>({nr:parseInt(e.kartonNr),id:e.id,label:`${e.marke||""} ${e.modell||""}`.trim()||"Fahrrad"}));
@@ -4867,6 +4885,52 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
     durum:d, config:c, adet:envanter.filter(e=>e.durum===d).length
   }));
 
+  const BikeRow=(item)=>{
+    const dc=DURUM_CONFIG[item.durum]||DURUM_CONFIG["Im Laden"];
+    const isSatildi=item.durum==="Satıldı";
+    return(
+      <div key={item.id} onClick={()=>{setSelItem(item);setAnsicht("detail");}}
+        style={{background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:12,padding:"14px 18px",cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center",transition:"border-color .15s",opacity:isSatildi?0.5:1}}
+        onMouseEnter={e=>e.currentTarget.style.borderColor=COLORS.accent}
+        onMouseLeave={e=>e.currentTarget.style.borderColor=COLORS.border}>
+        <div style={{flex:1}}>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:4}}>
+            <span title="Karton-Nr." style={{fontFamily:"'IBM Plex Mono'",fontSize:13,fontWeight:700,padding:"2px 8px",borderRadius:8,background:item.kartonNr?`${COLORS.blue}22`:"transparent",color:item.kartonNr?COLORS.blue:COLORS.muted,border:`1px solid ${item.kartonNr?COLORS.blue+"55":COLORS.border}`}}>📦 {item.kartonNr||"–"}</span>
+            <span style={{fontWeight:700,fontSize:14,textDecoration:isSatildi?"line-through":"none"}}>{item.marke} {item.modell}</span>
+            <span style={{background:dc.bg,color:dc.farbe,borderRadius:20,padding:"2px 10px",fontSize:11,fontWeight:600}}>{dc.label}</span>
+          </div>
+          <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
+            {item.typ&&(()=>{
+              const t=item.typ.toLowerCase();
+              const isDamen=t.includes("damen");
+              const isHerren=t.includes("herren");
+              const isMixte=t.includes("mixte")||t.includes("unisex");
+              const bg=isDamen?"#f9a8d422":isHerren?"#93c5fd22":isMixte?"#d8b4fe22":"#d1fae522";
+              const col=isDamen?"#be185d":isHerren?"#1d4ed8":isMixte?"#7c3aed":"#065f46";
+              return <span style={{background:bg,color:col,borderRadius:20,padding:"2px 10px",fontSize:11,fontWeight:600}}>{item.typ}</span>;
+            })()}
+            {item.farbe&&<span style={{color:COLORS.muted,fontSize:12}}>🎨 {item.farbe}</span>}
+            {item.rahmenGroesse&&<span style={{color:COLORS.muted,fontSize:12}}>📐 {item.rahmenGroesse} cm</span>}
+            {item.uretimYili&&<span style={{color:COLORS.muted,fontSize:12}}>📅 {item.uretimYili}</span>}
+            {item.schaltung&&item.schaltung!=="Keine"&&<span style={{color:COLORS.muted,fontSize:12}}>⚙️ {item.gangAnzahl&&item.gangAnzahl+"-Gang"}</span>}
+          </div>
+        </div>
+        <div style={{textAlign:"right",marginLeft:16}}>
+          {item.preis&&<div style={{fontWeight:700,color:COLORS.accent,fontFamily:"'IBM Plex Mono'",fontSize:16}}>{formatEuro(+item.preis||0)}</div>}
+          {item.rahmennummer&&<div style={{color:COLORS.muted,fontSize:11,marginTop:4}}>#{item.rahmennummer}</div>}
+        </div>
+      </div>
+    );
+  };
+  const BoardTile=(key,label,bikes,onClick)=>(
+    <div key={key} onClick={onClick} style={{cursor:"pointer",background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:12,padding:"16px",display:"flex",flexDirection:"column",gap:4,minHeight:84,justifyContent:"center"}}
+      onMouseEnter={e=>e.currentTarget.style.borderColor=COLORS.accent}
+      onMouseLeave={e=>e.currentTarget.style.borderColor=COLORS.border}>
+      <div style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{label}</div>
+      <div style={{color:COLORS.muted,fontSize:12}}>{bikes.length} Fahrrad{bikes.length!==1?"räder":""}</div>
+    </div>
+  );
+
   return(
     <div>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
@@ -4877,7 +4941,7 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
       {/* İSTATİSTİK KARTLAR */}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:20}}>
         {istatistik.map(({durum,config,adet})=>(
-          <div key={durum} onClick={()=>setFilterDurum(filterDurum===durum?"alle":durum)}
+          <div key={durum} onClick={()=>{setFilterDurum(filterDurum===durum?"alle":durum);setMarkeSel("");setModellSel("");}}
             style={{background:COLORS.card,border:`2px solid ${filterDurum===durum?config.farbe:COLORS.border}`,borderRadius:12,padding:"14px 16px",cursor:"pointer",transition:"border-color .15s"}}>
             <div style={{fontSize:24,fontWeight:700,color:config.farbe,fontFamily:"'IBM Plex Mono'"}}>{adet}</div>
             <div style={{color:COLORS.muted,fontSize:12,marginTop:4}}>{config.label}</div>
@@ -4891,61 +4955,53 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
 
       {/* ARAMA & FİLTRE */}
       <div style={{display:"flex",gap:10,marginBottom:16,flexWrap:"wrap"}}>
-        <input placeholder="Marka, model, renk ara …" value={suche} onChange={e=>setSuche(e.target.value)}
+        <input placeholder="Marka, model, renk ara …" value={suche} onChange={e=>{setSuche(e.target.value);setMarkeSel("");setModellSel("");}}
           style={{...inputStyle,flex:1,minWidth:200}}/>
-        <button onClick={()=>setFilterDurum("alle")}
+        <button onClick={()=>{setFilterDurum("alle");setMarkeSel("");setModellSel("");}}
           style={{...btnSecondary,fontSize:12,color:filterDurum==="alle"?COLORS.accent:COLORS.muted,borderColor:filterDurum==="alle"?COLORS.accent:COLORS.border}}>
           Tümü ({envanter.length})
         </button>
       </div>
 
-      {/* BİSİKLET LİSTESİ */}
-      <div style={{display:"flex",flexDirection:"column",gap:8}}>
-        {gefiltert.map((item,idx)=>{
-          const dc=DURUM_CONFIG[item.durum]||DURUM_CONFIG["Im Laden"];
-          const isSatildi=item.durum==="Satıldı";
-          return(
-            <div key={item.id} onClick={()=>{setSelItem(item);setAnsicht("detail");}}
-              style={{background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:12,padding:"14px 18px",cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center",transition:"border-color .15s",opacity:isSatildi?0.5:1}}
-              onMouseEnter={e=>e.currentTarget.style.borderColor=COLORS.accent}
-              onMouseLeave={e=>e.currentTarget.style.borderColor=COLORS.border}>
-              <div style={{flex:1}}>
-                <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:4}}>
-                  <span title="Karton-Nr." style={{fontFamily:"'IBM Plex Mono'",fontSize:13,fontWeight:700,padding:"2px 8px",borderRadius:8,background:item.kartonNr?`${COLORS.blue}22`:"transparent",color:item.kartonNr?COLORS.blue:COLORS.muted,border:`1px solid ${item.kartonNr?COLORS.blue+"55":COLORS.border}`}}>📦 {item.kartonNr||"–"}</span>
-                  <span style={{fontWeight:700,fontSize:14,textDecoration:isSatildi?"line-through":"none"}}>{item.marke} {item.modell}</span>
-                  <span style={{background:dc.bg,color:dc.farbe,borderRadius:20,padding:"2px 10px",fontSize:11,fontWeight:600}}>{dc.label}</span>
-                </div>
-                <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
-                  {item.typ&&(()=>{
-                    const t=item.typ.toLowerCase();
-                    const isDamen=t.includes("damen");
-                    const isHerren=t.includes("herren");
-                    const isMixte=t.includes("mixte")||t.includes("unisex");
-                    const bg=isDamen?"#f9a8d422":isHerren?"#93c5fd22":isMixte?"#d8b4fe22":"#d1fae522";
-                    const col=isDamen?"#be185d":isHerren?"#1d4ed8":isMixte?"#7c3aed":"#065f46";
-                    return <span style={{background:bg,color:col,borderRadius:20,padding:"2px 10px",fontSize:11,fontWeight:600}}>{item.typ}</span>;
-                  })()}
-                  {item.farbe&&<span style={{color:COLORS.muted,fontSize:12}}>🎨 {item.farbe}</span>}
-                  {item.rahmenGroesse&&<span style={{color:COLORS.muted,fontSize:12}}>📐 {item.rahmenGroesse} cm</span>}
-                  {item.uretimYili&&<span style={{color:COLORS.muted,fontSize:12}}>📅 {item.uretimYili}</span>}
-                  {item.schaltung&&item.schaltung!=="Keine"&&<span style={{color:COLORS.muted,fontSize:12}}>⚙️ {item.gangAnzahl&&item.gangAnzahl+"-Gang"}</span>}
-                </div>
-              </div>
-              <div style={{textAlign:"right",marginLeft:16}}>
-                {item.preis&&<div style={{fontWeight:700,color:COLORS.accent,fontFamily:"'IBM Plex Mono'",fontSize:16}}>{formatEuro(+item.preis||0)}</div>}
-                {item.rahmennummer&&<div style={{color:COLORS.muted,fontSize:11,marginTop:4}}>#{item.rahmennummer}</div>}
-              </div>
+      {/* BİSİKLET LİSTESİ / PANO */}
+      {(panoZurueck||panoTitel)&&(
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+          {panoZurueck&&<button onClick={panoZurueck} style={{...btnSecondary,fontSize:13,padding:"6px 12px"}}>← Zurück</button>}
+          {panoTitel&&<div style={{fontWeight:700,fontSize:15}}>{panoTitel} <span style={{color:COLORS.muted,fontWeight:400,fontSize:13}}>({(listeQuelle||[]).length})</span></div>}
+        </div>
+      )}
+      {listeQuelle!==null?(
+        <div style={{display:"flex",flexDirection:"column",gap:8}}>
+          {listeQuelle.map(BikeRow)}
+          {!listeQuelle.length&&(
+            <div style={{textAlign:"center",padding:48,color:COLORS.muted}}>
+              <div style={{fontSize:40,marginBottom:12}}>🚲</div>
+              <div style={{fontSize:14}}>{envanter.length?"Keine Treffer.":"Henüz bisiklet eklenmemiş."}</div>
+              {!envanter.length&&<button onClick={()=>setAnsicht("neu")} style={{...btnPrimary,marginTop:16}}>+ İlk bisikleti ekle</button>}
             </div>
-          );
-        })}
-        {!gefiltert.length&&(
-          <div style={{textAlign:"center",padding:48,color:COLORS.muted}}>
-            <div style={{fontSize:40,marginBottom:12}}>🚲</div>
-            <div style={{fontSize:14}}>Henüz bisiklet eklenmemiş.</div>
-            <button onClick={()=>setAnsicht("neu")} style={{...btnPrimary,marginTop:16}}>+ İlk bisikleti ekle</button>
+          )}
+        </div>
+      ):zeigeModellBoard?(
+        <div>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+            <button onClick={lagerRaus} style={{...btnSecondary,fontSize:13,padding:"6px 12px"}}>← Zurück</button>
+            <div style={{fontWeight:700,fontSize:15}}>{markeLabel} <span style={{color:COLORS.muted,fontWeight:400,fontSize:13}}>({(markeGruppen[markeSel]||[]).length})</span></div>
           </div>
-        )}
-      </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:12}}>
+            {modellListe.map(m=>BoardTile(m,m===MODELL_OHNE?"Ohne Modell":m,modellGruppen[m],()=>setModellSel(m)))}
+          </div>
+        </div>
+      ):lagerBikes.length>0?(
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:12}}>
+          {markeListe.map(m=>BoardTile(m,m===MARKE_OHNE?"Ohne Marke":m,markeGruppen[m],()=>{setMarkeSel(m);setModellSel("");}))}
+        </div>
+      ):(
+        <div style={{textAlign:"center",padding:48,color:COLORS.muted}}>
+          <div style={{fontSize:40,marginBottom:12}}>🚲</div>
+          <div style={{fontSize:14}}>{envanter.length?"Kein Fahrrad im Lager (alle verkauft). Über den Status „Satıldı“ oben siehst du verkaufte Räder.":"Henüz bisiklet eklenmemiş."}</div>
+          {!envanter.length&&<button onClick={()=>setAnsicht("neu")} style={{...btnPrimary,marginTop:16}}>+ İlk bisikleti ekle</button>}
+        </div>
+      )}
     </div>
   );
 }
