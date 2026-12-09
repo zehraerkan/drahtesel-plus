@@ -4147,6 +4147,7 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
   const [sel,setSel]=useState(null);
   const [suche,setSuche]=useState("");
   const [katSel,setKatSel]=useState("");
+  const [unterSel,setUnterSel]=useState("");
   const [nurNiedrig,setNurNiedrig]=useState(false);
   const kategorien=[...new Set((ersatzteile||[]).map(e=>e.kategorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const marken=[...new Set((ersatzteile||[]).map(e=>e.marke).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
@@ -4174,13 +4175,21 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
   const sucheAktiv=suche.trim().length>0;
   const trefferFn=(e)=>`${e.bezeichnung||""} ${e.marke||""} ${e.modell||""} ${e.groesse||""} ${e.kategorie||""} ${e.unterkategorie||""} ${e.lagerort||""}`.toLowerCase().includes(suche.toLowerCase());
   const sortTeile=(arr)=>arr.slice().sort((a,b)=>ersatzteilName(a).localeCompare(ersatzteilName(b)));
+  const UNTER_OHNE="(Ohne Unterkategorie)";
   const katGruppen={};
   (ersatzteile||[]).forEach(e=>{const k=e.kategorie||KAT_OHNE;(katGruppen[k]=katGruppen[k]||[]).push(e);});
   const katListe=Object.keys(katGruppen).sort((a,b)=>a===KAT_OHNE?1:b===KAT_OHNE?-1:a.localeCompare(b));
+  const unterGruppen={};
+  if(katSel)(katGruppen[katSel]||[]).forEach(e=>{const u=e.unterkategorie||UNTER_OHNE;(unterGruppen[u]=unterGruppen[u]||[]).push(e);});
+  const unterListe=Object.keys(unterGruppen).sort((a,b)=>a===UNTER_OHNE?1:b===UNTER_OHNE?-1:a.localeCompare(b));
+  const zeigeUnterBoard=!sucheAktiv&&!nurNiedrig&&katSel&&!unterSel&&unterListe.length>=2;
+  const katLabel=(katSel===KAT_OHNE?"Ohne Kategorie":katSel);
+  const raus=()=>{setKatSel("");setUnterSel("");};
   let anzeigeListe=null,titel=null,zurueck=null;
   if(sucheAktiv){anzeigeListe=sortTeile((ersatzteile||[]).filter(trefferFn));titel=`🔍 „${suche.trim()}"`;}
   else if(nurNiedrig){anzeigeListe=sortTeile((ersatzteile||[]).filter(istNiedrig));titel="⚠️ Niedriger Bestand";zurueck=()=>setNurNiedrig(false);}
-  else if(katSel){anzeigeListe=sortTeile(katGruppen[katSel]||[]);titel=(katSel===KAT_OHNE?"Ohne Kategorie":katSel);zurueck=()=>setKatSel("");}
+  else if(katSel&&unterSel){anzeigeListe=sortTeile(unterGruppen[unterSel]||[]);titel=katLabel+" › "+(unterSel===UNTER_OHNE?"Ohne Unterkategorie":unterSel);zurueck=()=>setUnterSel("");}
+  else if(katSel&&!zeigeUnterBoard){anzeigeListe=sortTeile(katGruppen[katSel]||[]);titel=katLabel;zurueck=raus;}
   const TeilRow=(e)=>{
     const niedrig=istNiedrig(e);
     return(
@@ -4205,7 +4214,7 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
         <button onClick={()=>setAnsicht("neu")} style={btnPrimary}>+ Neues Ersatzteil</button>
       </div>
       <input placeholder="🔍 Suchen (Bezeichnung, Marke, Modell, Kategorie, Lagerort)…" value={suche} onChange={e=>setSuche(e.target.value)} style={{...inputStyle,marginBottom:12}}/>
-      {!sucheAktiv&&niedrigAnzahl>0&&<div onClick={()=>{setNurNiedrig(v=>!v);setKatSel("");}} style={{cursor:"pointer",background:nurNiedrig?COLORS.orange:`${COLORS.orange}18`,border:`1px solid ${COLORS.orange}${nurNiedrig?"":"55"}`,color:nurNiedrig?"#fff":COLORS.orange,borderRadius:10,padding:"8px 14px",marginBottom:14,fontSize:13,fontWeight:600}}>⚠️ {niedrigAnzahl} Teil(e) mit niedrigem Bestand{nurNiedrig?" · aktiv (tippen zum Schließen)":" · tippen zum Anzeigen"}</div>}
+      {!sucheAktiv&&niedrigAnzahl>0&&<div onClick={()=>{setNurNiedrig(v=>!v);setKatSel("");setUnterSel("");}} style={{cursor:"pointer",background:nurNiedrig?COLORS.orange:`${COLORS.orange}18`,border:`1px solid ${COLORS.orange}${nurNiedrig?"":"55"}`,color:nurNiedrig?"#fff":COLORS.orange,borderRadius:10,padding:"8px 14px",marginBottom:14,fontSize:13,fontWeight:600}}>⚠️ {niedrigAnzahl} Teil(e) mit niedrigem Bestand{nurNiedrig?" · aktiv (tippen zum Schließen)":" · tippen zum Anzeigen"}</div>}
       {(ersatzteile||[]).length===0&&<div style={{color:COLORS.muted,fontSize:14,padding:"40px 0",textAlign:"center"}}>Noch keine Ersatzteile. Mit „+ Neues Ersatzteil" anlegen.</div>}
       {anzeigeListe!==null?(
         <div>
@@ -4215,13 +4224,33 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
           </div>
           {anzeigeListe.length===0?<div style={{color:COLORS.muted,fontSize:14,padding:"24px 0",textAlign:"center"}}>Keine Treffer.</div>:<div style={{display:"flex",flexDirection:"column",gap:6}}>{anzeigeListe.map(TeilRow)}</div>}
         </div>
+      ):zeigeUnterBoard?(
+        <div>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+            <button onClick={raus} style={{...btnSecondary,fontSize:13,padding:"6px 12px"}}>← Zurück</button>
+            <div style={{fontWeight:700,fontSize:15}}>{katLabel} <span style={{color:COLORS.muted,fontWeight:400,fontSize:13}}>({(katGruppen[katSel]||[]).length})</span></div>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(150px,1fr))",gap:10}}>
+            {unterListe.map(u=>{
+              const teile=unterGruppen[u];
+              const low=teile.filter(istNiedrig).length;
+              return(
+                <div key={u} onClick={()=>setUnterSel(u)} style={{cursor:"pointer",background:COLORS.card,border:`1px solid ${low>0?COLORS.orange+"55":COLORS.border}`,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:4,minHeight:84,justifyContent:"center"}}>
+                  <div style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{u===UNTER_OHNE?"Ohne Unterkategorie":u}</div>
+                  <div style={{color:COLORS.muted,fontSize:12}}>{teile.length} Teil{teile.length!==1?"e":""}</div>
+                  {low>0&&<div style={{color:COLORS.orange,fontSize:12,fontWeight:600}}>⚠️ {low} niedrig</div>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       ):(ersatzteile||[]).length>0&&(
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(150px,1fr))",gap:10}}>
           {katListe.map(kat=>{
             const teile=katGruppen[kat];
             const low=teile.filter(istNiedrig).length;
             return(
-              <div key={kat} onClick={()=>setKatSel(kat)} style={{cursor:"pointer",background:COLORS.card,border:`1px solid ${low>0?COLORS.orange+"55":COLORS.border}`,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:4,minHeight:84,justifyContent:"center"}}>
+              <div key={kat} onClick={()=>{setKatSel(kat);setUnterSel("");}} style={{cursor:"pointer",background:COLORS.card,border:`1px solid ${low>0?COLORS.orange+"55":COLORS.border}`,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:4,minHeight:84,justifyContent:"center"}}>
                 <div style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{kat===KAT_OHNE?"Ohne Kategorie":kat}</div>
                 <div style={{color:COLORS.muted,fontSize:12}}>{teile.length} Teil{teile.length!==1?"e":""}</div>
                 {low>0&&<div style={{color:COLORS.orange,fontSize:12,fontWeight:600}}>⚠️ {low} niedrig</div>}
