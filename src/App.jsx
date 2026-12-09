@@ -4873,13 +4873,23 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
   let freiNr=1; while(belegtSet.has(freiNr))freiNr++;
   const kartonNrVorschlag=String(freiNr);
 
+  // Önceki girişleri hatırla (datalist) — Ersatzteile'deki gibi.
+  const uniqVals=(arr)=>[...new Set(arr.map(x=>(x==null?"":String(x)).trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"de"));
+  const vorschlaege={
+    marke:uniqVals(envanter.map(e=>e.marke)),
+    modell:uniqVals(envanter.map(e=>e.modell)),
+    farbe:uniqVals(envanter.map(e=>e.farbe)),
+    uretimYili:uniqVals(envanter.map(e=>e.uretimYili)),
+    gangAnzahl:uniqVals(envanter.map(e=>e.gangAnzahl)),
+  };
+
   if(ansicht==="neu") return <EnvanterForm
-    showToast={showToast}
+    showToast={showToast} vorschlaege={vorschlaege}
     kartonNrVorschlag={kartonNrVorschlag} kartonBelegt={kartonBelegt}
     onSave={async(e)=>{await onEkle(e);setAnsicht("liste");}}
     onAbbruch={()=>setAnsicht("liste")}/>;
 
-  if(ansicht==="detail"&&selItem) return <EnvanterDetail showConfirm={showConfirm} showToast={showToast}
+  if(ansicht==="detail"&&selItem) return <EnvanterDetail showConfirm={showConfirm} showToast={showToast} vorschlaege={vorschlaege}
     item={selItem}
     onGuncelle={async(e)=>{await onGuncelle(e);setSelItem(e);}}
     onSil={async(id)=>{await onSil(id);setAnsicht("liste");}}
@@ -5012,7 +5022,8 @@ function EnvanterScreen({envanter,onEkle,onGuncelle,onSil,showToast,showConfirm}
 }
 
 // ─── ENVANTER FORM ────────────────────────────────────────────────────────────
-function EnvanterForm({item,onSave,onAbbruch,showToast,kartonNrVorschlag,kartonBelegt}){
+function EnvanterForm({item,onSave,onAbbruch,showToast,kartonNrVorschlag,kartonBelegt,vorschlaege}){
+  const V=vorschlaege||{};
   const [form,setForm]=useState(item||{
     marke:"",modell:"",farbe:"",rahmenGroesse:"",rahmennummer:"",typ:"",
     uretimYili:"",schaltung:"Shimano",gangAnzahl:"",bremsart:"Scheibenbremse (hydraulisch)",
@@ -5033,15 +5044,19 @@ function EnvanterForm({item,onSave,onAbbruch,showToast,kartonNrVorschlag,kartonB
         <div style={{color:COLORS.blue,fontWeight:600,fontSize:12,letterSpacing:.5,marginBottom:12}}>🚲 FAHRRAD-DATEN</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
           <div><label style={labelStyle}>Marke *</label>
-            <input placeholder="z.B. Trek, PEGASUS, Cube" value={form.marke} onChange={e=>F("marke",e.target.value)} style={inputStyle}/></div>
+            <input list="dl-env-marke" placeholder="z.B. Trek, PEGASUS, Cube" value={form.marke} onChange={e=>F("marke",e.target.value)} style={inputStyle}/>
+            <datalist id="dl-env-marke">{(V.marke||[]).map(x=><option key={x} value={x}/>)}</datalist></div>
           <div><label style={labelStyle}>Modell *</label>
-            <input placeholder="z.B. FX3, Solero, Attain" value={form.modell} onChange={e=>F("modell",e.target.value)} style={inputStyle}/></div>
+            <input list="dl-env-modell" placeholder="z.B. FX3, Solero, Attain" value={form.modell} onChange={e=>F("modell",e.target.value)} style={inputStyle}/>
+            <datalist id="dl-env-modell">{(V.modell||[]).map(x=><option key={x} value={x}/>)}</datalist></div>
         </div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))",gap:10,marginBottom:12}}>
           <div><label style={labelStyle}>Farbe</label>
-            <input placeholder="z.B. Schwarz matt" value={form.farbe} onChange={e=>F("farbe",e.target.value)} style={inputStyle}/></div>
+            <input list="dl-env-farbe" placeholder="z.B. Schwarz matt" value={form.farbe} onChange={e=>F("farbe",e.target.value)} style={inputStyle}/>
+            <datalist id="dl-env-farbe">{(V.farbe||[]).map(x=><option key={x} value={x}/>)}</datalist></div>
           <div><label style={labelStyle}>Üretim Yılı</label>
-            <input placeholder="z.B. 2023" value={form.uretimYili} onChange={e=>F("uretimYili",e.target.value)} style={inputStyle}/></div>
+            <input list="dl-env-jahr" placeholder="z.B. 2023" value={form.uretimYili} onChange={e=>F("uretimYili",e.target.value)} style={inputStyle}/>
+            <datalist id="dl-env-jahr">{(V.uretimYili||[]).map(x=><option key={x} value={x}/>)}</datalist></div>
           <div><label style={labelStyle}>Rahmennummer</label>
             <input placeholder="optional" value={form.rahmennummer} onChange={e=>F("rahmennummer",e.target.value)} style={inputStyle}/></div>
         </div>
@@ -5073,7 +5088,8 @@ function EnvanterForm({item,onSave,onAbbruch,showToast,kartonNrVorschlag,kartonB
             )}
           </div>
           <div><label style={labelStyle}>Gang Sayısı</label>
-            <input placeholder="z.B. 21, 11" value={form.gangAnzahl} onChange={e=>F("gangAnzahl",e.target.value)} style={inputStyle}/></div>
+            <input list="dl-env-gang" placeholder="z.B. 21, 11" value={form.gangAnzahl} onChange={e=>F("gangAnzahl",e.target.value)} style={inputStyle}/>
+            <datalist id="dl-env-gang">{(V.gangAnzahl||[]).map(x=><option key={x} value={x}/>)}</datalist></div>
           <div>
             <label style={labelStyle}>Bremsart</label>
             <select value={BREMS_OPTIONEN.includes(form.bremsart)?form.bremsart:"Andere"}
@@ -5129,12 +5145,12 @@ function EnvanterForm({item,onSave,onAbbruch,showToast,kartonNrVorschlag,kartonB
 }
 
 // ─── ENVANTER DETAIL ──────────────────────────────────────────────────────────
-function EnvanterDetail({item,onGuncelle,onSil,onAbbruch,showConfirm,showToast}){
+function EnvanterDetail({item,onGuncelle,onSil,onAbbruch,showConfirm,showToast,vorschlaege}){
   const [editModus,setEditModus]=useState(false);
   const dc=DURUM_CONFIG[item.durum]||DURUM_CONFIG["Im Laden"];
 
 
-  if(editModus) return <EnvanterForm item={item} showToast={showToast}
+  if(editModus) return <EnvanterForm item={item} showToast={showToast} vorschlaege={vorschlaege}
     onSave={async(e)=>{await onGuncelle({...e,id:item.id,erstellt:item.erstellt});setEditModus(false);}}
     onAbbruch={()=>setEditModus(false)}/>;
 
