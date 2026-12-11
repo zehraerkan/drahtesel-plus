@@ -2228,7 +2228,7 @@ function AlleAuftraege({auftraege,kunden,onDetail,onKundeDetail}){
 // ─── NEU AUFTRAG FORM ─────────────────────────────────────────────────────────
 function ErsatzteilPicker({ersatzteile,onPick}){
   const [q,setQ]=useState("");
-  const liste=(ersatzteile||[]).filter(e=>!q||`${e.bezeichnung||""} ${e.kategorie||""} ${e.lagerort||""}`.toLowerCase().includes(q.toLowerCase())).sort((a,b)=>(a.bezeichnung||"").localeCompare(b.bezeichnung||""));
+  const liste=(ersatzteile||[]).filter(e=>!q||`${e.bezeichnung||""} ${e.marke||""} ${e.modell||""} ${e.groesse||""} ${e.kategorie||""} ${e.unterkategorie||""} ${e.lagerort||""}`.toLowerCase().includes(q.toLowerCase())).sort((a,b)=>ersatzteilName(a).localeCompare(ersatzteilName(b),"de"));
   return(
     <div style={{background:COLORS.surface,border:`1px solid ${COLORS.teal}`,borderRadius:10,padding:12,marginBottom:12}}>
       <input autoFocus placeholder="Ersatzteil suchen …" value={q} onChange={e=>setQ(e.target.value)} style={{...inputStyle,marginBottom:8,fontSize:13}}/>
