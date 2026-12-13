@@ -2248,6 +2248,63 @@ function ErsatzteilPicker({ersatzteile,onPick}){
     </div>
   );
 }
+function KostenvoranschlagPanel({auftrag,kunde,onAktualisieren}){
+  const positionen=(auftrag.positionen||[]);
+  const keyOf=(p,i)=>p.id||("pos"+i);
+  const [prio,setPrio]=useState(()=>{const o={};positionen.forEach((p,i)=>{o[keyOf(p,i)]=p.prioritaet==="empfohlen"?"empfohlen":"noetig";});return o;});
+  const [editiert,setEditiert]=useState(false);
+  function bauen(pr){
+    const map=pr||prio;
+    const lines=positionen.map((p,i)=>({b:p.beschreibung||"Position",menge:Number(p.menge)||1,sum:(Number(p.einzelpreis)||0)*(Number(p.menge)||1),pr:map[keyOf(p,i)]||"noetig"}));
+    const noetig=lines.filter(l=>l.pr==="noetig");
+    const empf=lines.filter(l=>l.pr==="empfohlen");
+    const fmt=(l)=>`• ${l.b}${l.menge>1?` (${l.menge}×)`:""} – ${formatEuro(l.sum)}`;
+    const sum=(arr)=>arr.reduce((s,l)=>s+l.sum,0);
+    let t=`Hallo${kunde&&kunde.vorname?" "+kunde.vorname:""},\n\nwir haben Ihr Fahrrad${auftrag.fahrradModell?" ("+auftrag.fahrradModell+")":""} überprüft. Dabei ist uns Folgendes aufgefallen:`;
+    if(noetig.length){t+=`\n\n🔧 Jetzt nötig (für eine sichere Nutzung):\n${noetig.map(fmt).join("\n")}`;if(empf.length)t+=`\nZwischensumme: ${formatEuro(sum(noetig))}`;}
+    if(empf.length){t+=`\n\n💡 Zusätzlich empfohlen:\n${empf.map(fmt).join("\n")}`;if(noetig.length)t+=`\nZwischensumme: ${formatEuro(sum(empf))}`;}
+    t+=`\n\nGesamt (inkl. MwSt.): ${formatEuro(sum(lines))}`;
+    t+=`\n\nSagen Sie uns gern, welche Punkte wir ausführen sollen – dann legen wir los. Bei Fragen sind wir jederzeit für Sie da.\n\nViele Grüße\nDrahtesel Plus`;
+    return t;
+  }
+  const [msg,setMsg]=useState(()=>bauen());
+  function setP(k,v){
+    const np={...prio,[k]:v};
+    setPrio(np);
+    if(!editiert)setMsg(bauen(np));
+    if(onAktualisieren){const newPos=positionen.map((p,i)=>({...p,prioritaet:np[keyOf(p,i)]||"noetig"}));try{onAktualisieren({...auftrag,positionen:newPos});}catch{}}
+  }
+  const tel=(kunde&&(kunde.whatsapp||kunde.telefon)||"").replace(/\D/g,"");
+  const PrioBtn=({k,val,label,farbe})=>(
+    <button onClick={()=>setP(k,val)} style={{padding:"3px 10px",borderRadius:16,fontSize:11,cursor:"pointer",border:`1px solid ${prio[k]===val?farbe:COLORS.border}`,background:prio[k]===val?`${farbe}22`:"transparent",color:prio[k]===val?farbe:COLORS.muted,whiteSpace:"nowrap"}}>{label}</button>
+  );
+  return(
+    <div style={{background:COLORS.surface,borderRadius:10,padding:14,marginTop:4}}>
+      <div style={{color:COLORS.muted,fontSize:11,fontWeight:600,letterSpacing:.5,marginBottom:10}}>JEDE POSITION EINSTUFEN</div>
+      <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:14}}>
+        {positionen.map((p,i)=>{const k=keyOf(p,i);return(
+          <div key={k} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",padding:"6px 0",borderBottom:`1px solid ${COLORS.border}`}}>
+            <span style={{fontSize:13,minWidth:0,flex:1}}>{p.beschreibung||"Position"} <span style={{color:COLORS.muted,fontSize:12}}>· {formatEuro((Number(p.einzelpreis)||0)*(Number(p.menge)||1))}</span></span>
+            <div style={{display:"flex",gap:6,flexShrink:0}}>
+              <PrioBtn k={k} val="noetig" label="🔧 Jetzt nötig" farbe={COLORS.orange}/>
+              <PrioBtn k={k} val="empfohlen" label="💡 Empfohlen" farbe={COLORS.accent}/>
+            </div>
+          </div>
+        );})}
+      </div>
+      <div style={{color:COLORS.muted,fontSize:11,fontWeight:600,letterSpacing:.5,marginBottom:8}}>NACHRICHT — DÜZENLEYEBİLİRSİNİZ</div>
+      <textarea value={msg} onChange={e=>{setMsg(e.target.value);setEditiert(true);}} rows={12} style={{...inputStyle,resize:"vertical",fontSize:13,lineHeight:1.6,marginBottom:editiert?6:12}}/>
+      {editiert&&<div style={{color:COLORS.muted,fontSize:11,marginBottom:10}}>✏️ Text manuell bearbeitet — Einstufungsänderungen werden erst mit ↺ übernommen.</div>}
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+        <button onClick={()=>{try{navigator.clipboard.writeText(msg);}catch(e){const t=document.createElement("textarea");t.value=msg;document.body.appendChild(t);t.select();document.execCommand("copy");document.body.removeChild(t);}}}
+          style={{...btnSecondary,fontSize:12,padding:"8px 14px"}}>📋 Kopyala</button>
+        {tel&&<a href={`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener noreferrer"
+          style={{...btnPrimary,background:"#25D366",textDecoration:"none",fontSize:13}}>💬 WhatsApp senden</a>}
+        <button onClick={()=>{setMsg(bauen());setEditiert(false);}} style={{...btnSecondary,fontSize:12,color:COLORS.muted}}>↺ Neu aufbauen</button>
+      </div>
+    </div>
+  );
+}
 function NeuAuftragForm({kunde,bisiklet,bisikletler,auftragNr,onSave,onAbbruch,isMobile,showToast,ersatzteile}){
   const [saving,setSaving]=useState(false);
   const [form,setForm]=useState({
@@ -2426,6 +2483,7 @@ function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungE
   const [rechnungNr,setRechnungNr]=useState("");
   const [kundenNr,setKundenNr]=useState("");
   const [posEditModus,setPosEditModus]=useState(false);
+  const [kvOffen,setKvOffen]=useState(false);
   const [editPositionen,setEditPositionen]=useState((auftrag&&auftrag.positionen)||[]);
   const [posKatalogOffen,setPosKatalogOffen]=useState(false);
   const [teilePickerEditOffen,setTeilePickerEditOffen]=useState(false);
@@ -2726,6 +2784,22 @@ function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungE
           {waTemplate&&(
             <WaMessageEditor template={waTemplate} kunde={kunde} auftrag={auftrag}/>
           )}
+        </div>
+      )}
+
+      {/* KOSTENVORANSCHLAG AN KUNDEN */}
+      {(auftrag.positionen||[]).length>0&&(
+        <div style={{background:COLORS.card,border:`1px solid ${COLORS.border}`,borderRadius:12,padding:"14px 18px",marginBottom:16}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+            <div>
+              <div style={{fontWeight:600,fontSize:13,color:COLORS.muted,letterSpacing:.5}}>💶 KOSTENVORANSCHLAG AN KUNDEN</div>
+              <div style={{color:COLORS.muted,fontSize:11,marginTop:2}}>Inspektion-Befunde mit Preisen als Nachricht — pro Position „Jetzt nötig“ / „Empfohlen“.</div>
+            </div>
+            <button onClick={()=>setKvOffen(v=>!v)} style={{...btnSecondary,fontSize:12,padding:"6px 12px",color:kvOffen?COLORS.accent:COLORS.muted,borderColor:kvOffen?COLORS.accent:COLORS.border}}>
+              {kvOffen?"✕ Schließen":"📝 Erstellen"}
+            </button>
+          </div>
+          {kvOffen&&<KostenvoranschlagPanel auftrag={auftrag} kunde={kunde} onAktualisieren={onAktualisieren}/>}
         </div>
       )}
 
