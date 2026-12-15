@@ -4375,11 +4375,12 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
   const selStil={...inputStyle,padding:"5px 8px",fontSize:12,width:"auto",minWidth:120};
   const TeilRow=(e)=>{
     const niedrig=istNiedrig(e);
+    const titelName=[e.bezeichnung,e.marke,e.modell,e.gangzahl].map(x=>(x==null?"":String(x)).trim()).filter(Boolean).join(" ")||ersatzteilName(e);
     return(
       <div key={e.id} style={{background:COLORS.card,border:`1px solid ${niedrig?COLORS.orange+"66":COLORS.border}`,borderRadius:10,padding:"8px 12px",display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
         <div style={{minWidth:0,flex:1,cursor:"pointer"}} onClick={()=>{setSel(e);setAnsicht("bearbeiten");}}>
-          <div style={{fontWeight:600,fontSize:13,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ersatzteilName(e)}{niedrig&&<span style={{color:COLORS.orange}}> ⚠️</span>}</div>
-          <div style={{color:COLORS.muted,fontSize:11,marginTop:1,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{[e.unterkategorie,e.gangzahl,e.lagerort?`📍${e.lagerort}`:"",Number(e.verkaufspreis)>0?formatEuro(e.verkaufspreis):""].filter(Boolean).join(" · ")||"—"}</div>
+          <div style={{fontWeight:600,fontSize:13,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{titelName}{niedrig&&<span style={{color:COLORS.orange}}> ⚠️</span>}</div>
+          <div style={{color:COLORS.muted,fontSize:11,marginTop:1,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{[e.unterkategorie,e.groesse,e.lagerort?`📍${e.lagerort}`:"",Number(e.verkaufspreis)>0?formatEuro(e.verkaufspreis):""].filter(Boolean).join(" · ")||"—"}</div>
         </div>
         <div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
           <button onClick={()=>mengeAendern(e,-1)} style={{...btnSecondary,width:30,height:30,padding:0,fontSize:17,lineHeight:1}}>−</button>
