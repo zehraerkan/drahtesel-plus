@@ -418,6 +418,11 @@ const LEISTUNGSKATALOG = [
     {name:"Fahrrad einschleppen (Berlin Innenstadt)",preis:40},
   ]},
 ];
+// Gespeicherten (bearbeiteten) Katalog aus localStorage lesen; Fallback auf den Standardkatalog.
+function getKatalog(){
+  try{const v=localStorage.getItem("dp_katalog");if(v){const p=JSON.parse(v);if(Array.isArray(p)&&p.length)return p;}}catch(e){}
+  return LEISTUNGSKATALOG;
+}
 const WA_TEMPLATES = [
   {id:"fertig",label:"✅ Bisiklet hazır",text:(k,a)=>`Hallo${k&&k.vorname?" "+k.vorname:""},
 Ihr Fahrrad${a&&a.fahrradModell?" ("+a.fahrradModell+")":""} ist fertig und steht zur Abholung bereit! Der Gesamtpreis beträgt ${formatEuro((a&&a.brutto)||0)}.
@@ -1084,6 +1089,7 @@ export default function DrahteselApp() {
   const [bisikletler,setBisikletler]=useState([]);
   const [auftraege,setAuftraege]=useState([]);
   const [rechnungen,setRechnungen]=useState([]);
+  const [katalog,setKatalog]=useState(()=>LEISTUNGSKATALOG.map(g=>({gruppe:g.gruppe,items:(g.items||[]).map(i=>({id:genId(),name:i.name,preis:i.preis}))})));
   const [selKunde,setSelKunde]=useState(null);
   const [selBisiklet,setSelBisiklet]=useState(null);
   const [selAuftrag,setSelAuftrag]=useState(null);
@@ -1177,9 +1183,10 @@ export default function DrahteselApp() {
     if (!benutzer) return;
     setLaden(true);
     try {
-      const [kR,bR,aR,rR,eR,vR,mR,vkR,etR] = await Promise.all([
+      const [kR,bR,aR,rR,eR,vR,mR,vkR,etR,ktR] = await Promise.all([
         dbGet("kunden"), dbGet("bisikletler"), dbGet("auftraege"), dbGet("rechnungen"), dbGet("envanter"), dbGet("vermietungen"), dbGet("mietraeder"), dbGet("verkaeufe"),
         dbGet("ersatzteile").catch(()=>[]),
+        dbGet("katalog").catch(()=>null),
       ]);
       const neueKunden=kR.map(rowToKunde);
       const neueAuftraege=aR.map(rowToAuftrag);
@@ -1192,6 +1199,19 @@ export default function DrahteselApp() {
       setMietraeder((mR||[]).map(rowToMietrad));
       setVerkaeufe((vkR||[]).map(rowToVerkauf));
       setErsatzteile((etR||[]).map(rowToErsatzteil));
+      // Leistungskatalog aus Supabase laden; falls noch keiner existiert, aus localStorage/Standard migrieren & hochladen
+      try{
+        const normK=(arr)=>Array.isArray(arr)?arr.map(g=>({gruppe:g.gruppe||"",items:(g.items||[]).map(i=>({id:i.id||genId(),name:i.name,preis:Number(i.preis)||0}))})):null;
+        if(ktR&&ktR.length&&ktR[0].data){
+          const k=normK(ktR[0].data); if(k) setKatalog(k);
+        }else{
+          let seed=null;
+          try{const v=localStorage.getItem("dp_katalog");if(v){const p=JSON.parse(v);if(Array.isArray(p)&&p.length)seed=normK(p);}}catch(e){}
+          if(!seed) seed=LEISTUNGSKATALOG.map(g=>({gruppe:g.gruppe,items:(g.items||[]).map(i=>({id:genId(),name:i.name,preis:i.preis}))}));
+          setKatalog(seed);
+          if(ktR!==null){ try{await dbInsert("katalog",{id:"main",erstellt:new Date().toISOString(),data:seed});}catch(e){} }
+        }
+      }catch(e){}
       setSelKunde(prev=>prev?neueKunden.find(k=>k.id===prev.id)||prev:null);
       setSelAuftrag(prev=>prev?neueAuftraege.find(a=>a.id===prev.id)||prev:null);
       // Deep-link: QR ?a=NR (veya #a=NR / ?auftrag=NR) → ilgili Auftrag'ı aç (yalnızca ilk yüklemede)
@@ -1218,6 +1238,18 @@ export default function DrahteselApp() {
   }, [benutzer]);
 
   useEffect(() => { ladeAlles(); }, [ladeAlles]);
+
+  // Leistungskatalog speichern → Supabase (geräteübergreifend) + lokaler Spiegel
+  const katalogSpeichern = useCallback(async (neuKatalog) => {
+    const norm=(Array.isArray(neuKatalog)?neuKatalog:[]).map(g=>({gruppe:g.gruppe||"",items:(g.items||[]).map(i=>({id:i.id||genId(),name:i.name,preis:Number(i.preis)||0}))}));
+    setKatalog(norm);
+    try{localStorage.setItem("dp_katalog",JSON.stringify(norm));}catch(e){}
+    try{
+      const rows=await dbGet("katalog").catch(()=>[]);
+      if(rows&&rows.length){ await dbUpdate("katalog",rows[0].id,{data:norm}); }
+      else{ await dbInsert("katalog",{id:"main",erstellt:new Date().toISOString(),data:norm}); }
+    }catch(e){ showToast("Katalog konnte nicht synchronisiert werden (lokal gespeichert).","err"); }
+  }, []);
 
   function showToast(msg,art="ok"){setToast({msg,art});setTimeout(()=>setToast(null),3500);}
 
@@ -1724,6 +1756,7 @@ export default function DrahteselApp() {
           bisiklet={selBisiklet}
           bisikletler={bisikletler.filter(b=>b.kundeId===selKunde.id)}
           ersatzteile={ersatzteile}
+          katalog={katalog}
           auftragNr={naechsteNr(auftraege,"nummer",1000)}
           onSave={async(a)=>{
             try{
@@ -1741,6 +1774,7 @@ export default function DrahteselApp() {
           isMobile={isMobile}
           kunde={kunden.find(k=>k.id===selAuftrag.kundeId)||{}}
           ersatzteile={ersatzteile}
+          katalog={katalog}
           rechnungNrVorschlag={naechsteBelegNr()}
           onLoeschen={async(id)=>{try{await auftragLoeschen(id);setAuftraege(p=>p.filter(x=>x.id!==id));setScreen("auftraege");showToast("Auftrag gelöscht.");}catch(e){showToast("Fehler beim Löschen: "+e.message,"err");}}}
           onAktualisieren={async(a)=>{try{await auftragAktualisieren(a);setSelAuftrag(a);setAuftraege(p=>p.map(x=>x.id===a.id?{...x,...a}:x));showToast("Gespeichert!");}catch(e){showToast("Fehler: "+e.message,"err");}}}
@@ -1793,7 +1827,7 @@ export default function DrahteselApp() {
           onLoeschen={async(id)=>{try{await rechnungLoeschen(id);setRechnungen(p=>p.filter(x=>x.id!==id));setScreen("rechnungen");showToast("Rechnung gelöscht.");}catch(e){showToast("Fehler beim Löschen: "+e.message,"err");}}}
           onAktualisieren={async(r)=>{try{await rechnungAktualisieren(r);setSelRechnung(r);setRechnungen(p=>p.map(x=>x.id===r.id?{...x,...r}:x));showToast("Gespeichert!");}catch(e){showToast("Fehler: "+e.message,"err");}}}
           showToast={showToast} showConfirm={showConfirm}/>}
-        {screen==="katalog"&&<KatalogScreen/>}
+        {screen==="katalog"&&<KatalogScreen katalog={katalog} onSave={katalogSpeichern}/>}
         {screen==="wartung"&&<WartungScreen bisikletler={bisikletler} kunden={kunden} auftraege={auftraege}
           onKundeDetail={(k)=>{setSelKunde(k);setPrevScreen("wartung");setScreen("kunde-detail");}}/>}
         {screen==="suche"&&<SucheScreen kunden={kunden} bisikletler={bisikletler} rechnungen={rechnungen} envanter={envanter}
@@ -2366,7 +2400,7 @@ function KostenvoranschlagPanel({auftrag,kunde,onAktualisieren}){
     </div>
   );
 }
-function NeuAuftragForm({kunde,bisiklet,bisikletler,auftragNr,onSave,onAbbruch,isMobile,showToast,ersatzteile}){
+function NeuAuftragForm({kunde,bisiklet,bisikletler,auftragNr,onSave,onAbbruch,isMobile,showToast,ersatzteile,katalog}){
   const [saving,setSaving]=useState(false);
   const [form,setForm]=useState({
     fahrradModell:bisiklet?`${bisiklet.marke||""} ${bisiklet.modell||""}`.trim():"",
@@ -2384,7 +2418,7 @@ function NeuAuftragForm({kunde,bisiklet,bisikletler,auftragNr,onSave,onAbbruch,i
   function updatePos(id,k,v){setForm(p=>({...p,positionen:p.positionen.map(x=>x.id===id?{...x,[k]:k==="einzelpreis"||k==="menge"?parseFloat(v)||0:v}:x)}));}
   function delPos(id){setForm(p=>({...p,positionen:p.positionen.filter(x=>x.id!==id)}));}
   const brutto=form.positionen.reduce((s,p)=>s+p.einzelpreis*p.menge,0);
-  const gKatalog=LEISTUNGSKATALOG.map(g=>({...g,items:g.items.filter(i=>i.name.toLowerCase().includes(katalogSuche.toLowerCase()))})).filter(g=>g.items.length>0);
+  const gKatalog=(Array.isArray(katalog)&&katalog.length?katalog:getKatalog()).map(g=>({...g,items:(g.items||[]).filter(i=>i.name.toLowerCase().includes(katalogSuche.toLowerCase()))})).filter(g=>g.items.length>0);
   return(
     <div style={{maxWidth:"100%"}}>
       <h2 style={{marginBottom:4}}>Neuer Arbeitsauftrag</h2>
@@ -2535,7 +2569,7 @@ function WaMessageEditor({template,kunde,auftrag}){
   );
 }
 
-function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungErstellen,onLoeschen,onAktualisieren,onAbbruch,showToast,showConfirm,isMobile,onKundeDetail,rechnungNrVorschlag,ersatzteile}){
+function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungErstellen,onLoeschen,onAktualisieren,onAbbruch,showToast,showConfirm,isMobile,onKundeDetail,rechnungNrVorschlag,ersatzteile,katalog}){
   const [notizen,setNotizen]=useState((auftrag&&auftrag.notizen)||"");
   const [waTemplate,setWaTemplate]=useState(null);
   const [zahlungModal,setZahlungModal]=useState(false);
@@ -2556,7 +2590,7 @@ function AuftragDetail({auftrag,kunde,onStatusChange,onNotizenChange,onRechnungE
   function updatePosEdit(id,k,v){setEditPositionen(p=>p.map(x=>x.id===id?{...x,[k]:k==="einzelpreis"||k==="menge"?parseFloat(v)||0:v}:x));}
   function delPosEdit(id){setEditPositionen(p=>p.filter(x=>x.id!==id));}
   const editBrutto=editPositionen.reduce((s,p)=>s+(p.einzelpreis||0)*(p.menge||1),0);
-  const posKatalog=LEISTUNGSKATALOG.map(g=>({...g,items:g.items.filter(i=>i.name.toLowerCase().includes(posKatalogSuche.toLowerCase()))})).filter(g=>g.items.length>0);
+  const posKatalog=(Array.isArray(katalog)&&katalog.length?katalog:getKatalog()).map(g=>({...g,items:(g.items||[]).filter(i=>i.name.toLowerCase().includes(posKatalogSuche.toLowerCase()))})).filter(g=>g.items.length>0);
   const statusFlow=["Neu","In Arbeit","Fertig","Abgerechnet","Abgeholt"];
   const istAbgerechnet=auftrag.status==="Abgerechnet"||auftrag.status==="Abgeholt";
   // Abgerechnet/Abgeholt'a geçince edit modu kapat
@@ -4082,21 +4116,15 @@ function AlleRechnungen({rechnungen,kunden,onDetail,naechsteRechnungNr,naechsteK
 }
 
 // ─── KATALOG SCREEN (düzenlenebilir) ─────────────────────────────────────────
-function KatalogScreen(){
-  const [katalog,setKatalog]=useState(()=>{
-    try{const v=localStorage.getItem("dp_katalog");return v?JSON.parse(v):LEISTUNGSKATALOG.map(g=>({...g,items:g.items.map(i=>({...i,id:genId()}))}));}
-    catch{return LEISTUNGSKATALOG.map(g=>({...g,items:g.items.map(i=>({...i,id:genId()}))}));}
-  });
+function KatalogScreen({katalog,onSave}){
+  katalog=Array.isArray(katalog)?katalog:[];
   const [suche,setSuche]=useState("");
   const [editModus,setEditModus]=useState(false);
   const [neuGruppe,setNeuGruppe]=useState("");
   const [neuItem,setNeuItem]=useState({gruppeIdx:0,name:"",preis:""});
   const [editItem,setEditItem]=useState(null); // {gruppeIdx, itemId, name, preis}
 
-  function speichern(neuKatalog){
-    setKatalog(neuKatalog);
-    try{localStorage.setItem("dp_katalog",JSON.stringify(neuKatalog));}catch{}
-  }
+  function speichern(neuKatalog){ if(onSave) onSave(neuKatalog); }
   function gruppeHinzufuegen(){
     if(!neuGruppe.trim())return;
     speichern([...katalog,{gruppe:neuGruppe.trim(),items:[]}]);
