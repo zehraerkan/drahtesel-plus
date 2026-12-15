@@ -844,6 +844,67 @@ function ersatzteilName(e){
   return t||(e.bezeichnung||"");
 }
 
+// ─── Ersatzteil-Kategorien: feste Baumstruktur (Hauptkategorie → Teiltyp) ───
+const ERSATZ_KATALOG={
+  "Antrieb/Schaltung":["Schaltwerk","Umwerfer","Schalthebel","Kassette","Ritzel/Zahnkranz","Kette","Kettenblatt","Kurbel","Innenlager","Schaltgruppe","Schaltzug/Hülle"],
+  "Bremsen":["Bremshebel","Bremssattel","Bremsscheibe","Bremsbeläge","Bremszug/Hülle","Felgenbremse"],
+  "Laufräder/Reifen":["Reifen","Schlauch","Felge","Speichen","Nabe","Laufradsatz","Felgenband","Ventil"],
+  "Cockpit":["Lenker","Vorbau","Griffe/Lenkerband","Sattel","Sattelstütze","Steuersatz"],
+  "Rahmen/Federung":["Gabel","Dämpfer","Rahmenteile"],
+  "Beleuchtung/Elektrik":["Vorderlicht","Rücklicht","Dynamo","Kabel/Stecker"],
+  "E-Bike":["Akku","Ladegerät","Display","Motor-Teile"],
+  "Anbauteile":["Schutzblech","Gepäckträger","Ständer","Klingel","Pedale","Schloss","Korb/Tasche"],
+  "Werkstatt/Verschleiß":["Züge allgemein","Fett/Öl","Kleinteile","Werkzeug"],
+};
+const ERSATZ_HAUPTKAT=Object.keys(ERSATZ_KATALOG);
+// Teiltyp (Unterkategorie) → zugehörige Hauptkategorie
+const ERSATZ_TYP2HAUPT=(()=>{const m={};ERSATZ_HAUPTKAT.forEach(h=>ERSATZ_KATALOG[h].forEach(t=>{m[t.toLowerCase()]=h;}));return m;})();
+// Synonyme / alte Freitext-Werte → Hauptkategorie (Schlüssel kleingeschrieben)
+const ERSATZ_KAT_SYNONYME={
+  "schaltung":"Antrieb/Schaltung","antrieb":"Antrieb/Schaltung","drivetrain":"Antrieb/Schaltung","getriebe":"Antrieb/Schaltung",
+  "bremse":"Bremsen","bremsen":"Bremsen","brake":"Bremsen",
+  "reifen":"Laufräder/Reifen","laufrad":"Laufräder/Reifen","laufräder":"Laufräder/Reifen","rad":"Laufräder/Reifen","räder":"Laufräder/Reifen","reifen/schlauch":"Laufräder/Reifen",
+  "cockpit":"Cockpit","lenker":"Cockpit","sattel":"Cockpit",
+  "rahmen":"Rahmen/Federung","federung":"Rahmen/Federung","gabel":"Rahmen/Federung",
+  "beleuchtung":"Beleuchtung/Elektrik","licht":"Beleuchtung/Elektrik","elektrik":"Beleuchtung/Elektrik",
+  "ebike":"E-Bike","e-bike":"E-Bike","pedelec":"E-Bike","akku":"E-Bike",
+  "anbauteile":"Anbauteile","zubehör":"Anbauteile","zubehoer":"Anbauteile",
+  "verschleiß":"Werkstatt/Verschleiß","verschleiss":"Werkstatt/Verschleiß","werkstatt":"Werkstatt/Verschleiß","sonstiges":"Werkstatt/Verschleiß",
+};
+// Alten/freien Kategoriewert kanonisch auf eine Hauptkategorie abbilden (verlustfrei: unbekannt bleibt unverändert)
+function mapKat(v){
+  const s=(v==null?"":String(v)).trim();
+  if(!s) return "";
+  const low=s.toLowerCase();
+  if(ERSATZ_KATALOG[s]) return s;                       // schon kanonisch
+  if(ERSATZ_HAUPTKAT.some(h=>h.toLowerCase()===low)) return ERSATZ_HAUPTKAT.find(h=>h.toLowerCase()===low);
+  if(ERSATZ_TYP2HAUPT[low]) return ERSATZ_TYP2HAUPT[low];// war eigentlich ein Teiltyp
+  if(ERSATZ_KAT_SYNONYME[low]) return ERSATZ_KAT_SYNONYME[low];
+  return s;                                             // unbekannt → unverändert lassen (kein Datenverlust)
+}
+const GANG_OPTIONEN=["","Singlespeed","3-fach","7-fach","8-fach","9-fach","10-fach","11-fach","12-fach","13-fach","Andere"];
+// Geführte Eingabe: pro Teiltyp relevante Angaben
+const ERSATZ_TYP_PROFIL={
+  "Schaltwerk":{gang:true,groesseLabel:"Käfiglänge",groessePh:"z.B. SGS / GS / SS"},
+  "Umwerfer":{gang:true,groesseLabel:"Montage",groessePh:"z.B. 34,9mm Schelle / Direct"},
+  "Schalthebel":{gang:true,groesseLabel:"Ausführung",groessePh:"z.B. Rapidfire / Drehgriff"},
+  "Kassette":{gang:true,groesseLabel:"Abstufung",groessePh:"z.B. 11-34"},
+  "Ritzel/Zahnkranz":{gang:true,groesseLabel:"Abstufung",groessePh:"z.B. 14-28"},
+  "Kette":{gang:true,groesseLabel:"Länge/Glieder",groessePh:"z.B. 116 Glieder"},
+  "Kettenblatt":{groesseLabel:"Zähne / BCD",groessePh:"z.B. 44Z / 104mm"},
+  "Kurbel":{gang:true,groesseLabel:"Länge",groessePh:"z.B. 170mm / 175mm"},
+  "Innenlager":{groesseLabel:"Standard",groessePh:"z.B. BSA / Pressfit / 68mm"},
+  "Schaltgruppe":{gang:true},
+  "Bremsbeläge":{groesseLabel:"Passend für",groessePh:"z.B. Shimano Deore / Magura"},
+  "Bremsscheibe":{groesseLabel:"Durchmesser",groessePh:"z.B. 160mm / 180mm"},
+  "Reifen":{groesseLabel:"Größe (ETRTO)",groessePh:'z.B. 37-622 / 28"'},
+  "Schlauch":{groesseLabel:"Größe + Ventil",groessePh:'z.B. 28" AV / SV / DV'},
+  "Speichen":{groesseLabel:"Länge",groessePh:"z.B. 290mm"},
+  "Sattelstütze":{groesseLabel:"Durchmesser",groessePh:"z.B. 27,2mm / 31,6mm"},
+  "Vorbau":{groesseLabel:"Länge/Klemmung",groessePh:"z.B. 90mm / 31,8mm"},
+};
+function typProfil(unterkat){return ERSATZ_TYP_PROFIL[(unterkat||"").trim()]||{gang:false,groesseLabel:"Größe / Maß",groessePh:'z.B. 28", 180mm'};}
+
 function formatTelefon(raw){
   if(!raw||!raw.trim())return "";
   var s=raw.trim();
@@ -4154,16 +4215,25 @@ function KatalogScreen(){
 
 // ─── EINSTELLUNGEN ────────────────────────────────────────────────────────────
 function ErsatzteilForm({item,onSave,onAbbruch,showToast,kategorien,marken,unterkategorien,bezeichnungen,modelle,groessen,lagerorte}){
-  const [form,setForm]=useState(item||{bezeichnung:"",marke:"",modell:"",groesse:"",kategorie:"",unterkategorie:"",lagerort:"",bestand:"",mindestbestand:"",einkaufspreis:"",verkaufspreis:"",notiz:""});
+  const [form,setForm]=useState(item||{bezeichnung:"",marke:"",modell:"",groesse:"",gangzahl:"",kategorie:"",unterkategorie:"",lagerort:"",bestand:"",mindestbestand:"",einkaufspreis:"",verkaufspreis:"",notiz:""});
   const F=(k,v)=>setForm(p=>({...p,[k]:v}));
   const [saving,setSaving]=useState(false);
+  // Feste Liste vs. Freitext-Rückfall (verlustfrei: bestehende, unbekannte Werte bleiben als Freitext)
+  const kat=form.kategorie||"";
+  const katKanon=mapKat(kat);
+  const unterOpts=ERSATZ_KATALOG[katKanon]||[];
+  const prof=typProfil(form.unterkategorie);
+  const [katFrei,setKatFrei]=useState(!!kat&&!ERSATZ_HAUPTKAT.includes(kat)&&!ERSATZ_KATALOG[katKanon]);
+  const [unterFrei,setUnterFrei]=useState(!!(form.unterkategorie)&&!unterOpts.includes(form.unterkategorie));
+  const [gangFrei,setGangFrei]=useState(!!(form.gangzahl)&&!GANG_OPTIONEN.includes(form.gangzahl));
   async function speichern(){
     if(saving)return;
     if(!ersatzteilName(form).trim()){showToast("Bitte mindestens Bezeichnung, Marke oder Modell angeben.","err");return;}
     setSaving(true);
-    try{await onSave({...form,bezeichnung:form.bezeichnung.trim(),bestand:parseInt(form.bestand)||0,mindestbestand:parseInt(form.mindestbestand)||0,einkaufspreis:parseFloat(form.einkaufspreis)||0,verkaufspreis:parseFloat(form.verkaufspreis)||0});}
+    try{await onSave({...form,bezeichnung:(form.bezeichnung||"").trim(),kategorie:(katFrei?kat:katKanon||kat),bestand:parseInt(form.bestand)||0,mindestbestand:parseInt(form.mindestbestand)||0,einkaufspreis:parseFloat(form.einkaufspreis)||0,verkaufspreis:parseFloat(form.verkaufspreis)||0});}
     catch(e){showToast("Fehler: "+(e.message||e),"err");setSaving(false);}
   }
+  const freiLink={background:"none",border:"none",color:COLORS.accent,cursor:"pointer",fontSize:11,padding:0,marginTop:4};
   return(
     <div style={{maxWidth:560}}>
       <h2 style={{marginBottom:18}}>{item?"🔩 Ersatzteil bearbeiten":"🔩 Neues Ersatzteil"}</h2>
@@ -4179,21 +4249,48 @@ function ErsatzteilForm({item,onSave,onAbbruch,showToast,kategorien,marken,unter
           <datalist id="et-modell-liste">{(modelle||[]).map(m=><option key={m} value={m}/>)}</datalist></div>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
-        <div><label style={labelStyle}>Größe / Maß</label>
-          <input list="et-groesse-liste" value={form.groesse} onChange={e=>F("groesse",e.target.value)} placeholder='z.B. 28", 11-fach, 180mm' style={inputStyle}/>
-          <datalist id="et-groesse-liste">{(groessen||[]).map(g=><option key={g} value={g}/>)}</datalist></div>
-        <div><label style={labelStyle}>Lagerort / Regal</label>
-          <input list="et-lagerort-liste" value={form.lagerort} onChange={e=>F("lagerort",e.target.value)} placeholder="z.B. Regal B3" style={inputStyle}/>
-          <datalist id="et-lagerort-liste">{(lagerorte||[]).map(l=><option key={l} value={l}/>)}</datalist></div>
-      </div>
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
         <div><label style={labelStyle}>Kategorie</label>
-          <input list="et-kat-liste" value={form.kategorie} onChange={e=>F("kategorie",e.target.value)} placeholder="z.B. Bremsen" style={inputStyle}/>
-          <datalist id="et-kat-liste">{(kategorien||[]).map(k=><option key={k} value={k}/>)}</datalist></div>
-        <div><label style={labelStyle}>Unterkategorie</label>
-          <input list="et-unterkat-liste" value={form.unterkategorie} onChange={e=>F("unterkategorie",e.target.value)} placeholder="z.B. Scheibenbremse" style={inputStyle}/>
-          <datalist id="et-unterkat-liste">{(unterkategorien||[]).map(k=><option key={k} value={k}/>)}</datalist></div>
+          {katFrei?(<>
+            <input value={form.kategorie} onChange={e=>F("kategorie",e.target.value)} placeholder="eigene Kategorie" style={inputStyle}/>
+            <button type="button" style={freiLink} onClick={()=>{setKatFrei(false);F("kategorie","");}}>↩ aus Liste wählen</button>
+          </>):(
+            <select value={ERSATZ_HAUPTKAT.includes(katKanon)?katKanon:""} onChange={e=>{const v=e.target.value;if(v==="__frei__"){setKatFrei(true);F("kategorie","");}else{F("kategorie",v);setUnterFrei(false);F("unterkategorie","");}}} style={inputStyle}>
+              <option value="">— wählen —</option>
+              {ERSATZ_HAUPTKAT.map(h=><option key={h} value={h}>{h}</option>)}
+              <option value="__frei__">➕ Andere…</option>
+            </select>
+          )}</div>
+        <div><label style={labelStyle}>Teiltyp</label>
+          {(unterFrei||!unterOpts.length)?(<>
+            <input value={form.unterkategorie} onChange={e=>F("unterkategorie",e.target.value)} placeholder="z.B. Schaltwerk" style={inputStyle}/>
+            {unterOpts.length>0&&<button type="button" style={freiLink} onClick={()=>{setUnterFrei(false);F("unterkategorie","");}}>↩ aus Liste wählen</button>}
+          </>):(
+            <select value={unterOpts.includes(form.unterkategorie)?form.unterkategorie:""} onChange={e=>{const v=e.target.value;if(v==="__frei__"){setUnterFrei(true);F("unterkategorie","");}else{F("unterkategorie",v);}}} style={inputStyle}>
+              <option value="">— wählen —</option>
+              {unterOpts.map(t=><option key={t} value={t}>{t}</option>)}
+              <option value="__frei__">➕ Andere…</option>
+            </select>
+          )}</div>
       </div>
+      <div style={{display:"grid",gridTemplateColumns:(prof.gang||form.gangzahl)?"1fr 1fr":"1fr",gap:12,marginBottom:12}}>
+        {(prof.gang||form.gangzahl)&&(
+          <div><label style={labelStyle}>Gangzahl</label>
+            {gangFrei?(<>
+              <input value={form.gangzahl} onChange={e=>F("gangzahl",e.target.value)} placeholder="z.B. 1x12, 3x8" style={inputStyle}/>
+              <button type="button" style={freiLink} onClick={()=>{setGangFrei(false);F("gangzahl","");}}>↩ aus Liste wählen</button>
+            </>):(
+              <select value={GANG_OPTIONEN.includes(form.gangzahl)?form.gangzahl:""} onChange={e=>{const v=e.target.value;if(v==="Andere"){setGangFrei(true);F("gangzahl","");}else{F("gangzahl",v);}}} style={inputStyle}>
+                {GANG_OPTIONEN.map(g=><option key={g} value={g}>{g===""?"— (keine)":g}</option>)}
+              </select>
+            )}</div>
+        )}
+        <div><label style={labelStyle}>{prof.groesseLabel}</label>
+          <input list="et-groesse-liste" value={form.groesse} onChange={e=>F("groesse",e.target.value)} placeholder={prof.groessePh} style={inputStyle}/>
+          <datalist id="et-groesse-liste">{(groessen||[]).map(g=><option key={g} value={g}/>)}</datalist></div>
+      </div>
+      <div style={{marginBottom:12}}><label style={labelStyle}>Lagerort / Regal</label>
+        <input list="et-lagerort-liste" value={form.lagerort} onChange={e=>F("lagerort",e.target.value)} placeholder="z.B. Regal B3" style={inputStyle}/>
+        <datalist id="et-lagerort-liste">{(lagerorte||[]).map(l=><option key={l} value={l}/>)}</datalist></div>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:8}}>
         <div><label style={labelStyle}>Bestand (Stück)</label>
           <input type="number" min={0} inputMode="numeric" value={form.bestand} onChange={e=>F("bestand",e.target.value)} placeholder="0" style={inputStyle}/></div>
@@ -4223,6 +4320,8 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
   const [katSel,setKatSel]=useState("");
   const [unterSel,setUnterSel]=useState("");
   const [nurNiedrig,setNurNiedrig]=useState(false);
+  const [fMarke,setFMarke]=useState("");
+  const [fGang,setFGang]=useState("");
   const kategorien=[...new Set((ersatzteile||[]).map(e=>e.kategorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const marken=[...new Set((ersatzteile||[]).map(e=>e.marke).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const unterkategorien=[...new Set((ersatzteile||[]).map(e=>e.unterkategorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
@@ -4247,11 +4346,11 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
   }
   const KAT_OHNE="(Ohne Kategorie)";
   const sucheAktiv=suche.trim().length>0;
-  const trefferFn=(e)=>`${e.bezeichnung||""} ${e.marke||""} ${e.modell||""} ${e.groesse||""} ${e.kategorie||""} ${e.unterkategorie||""} ${e.lagerort||""}`.toLowerCase().includes(suche.toLowerCase());
+  const trefferFn=(e)=>`${e.bezeichnung||""} ${e.marke||""} ${e.modell||""} ${e.groesse||""} ${e.gangzahl||""} ${e.kategorie||""} ${e.unterkategorie||""} ${e.lagerort||""}`.toLowerCase().includes(suche.toLowerCase());
   const sortTeile=(arr)=>arr.slice().sort((a,b)=>ersatzteilName(a).localeCompare(ersatzteilName(b)));
   const UNTER_OHNE="(Ohne Unterkategorie)";
   const katGruppen={};
-  (ersatzteile||[]).forEach(e=>{const k=e.kategorie||KAT_OHNE;(katGruppen[k]=katGruppen[k]||[]).push(e);});
+  (ersatzteile||[]).forEach(e=>{const k=mapKat(e.kategorie)||KAT_OHNE;(katGruppen[k]=katGruppen[k]||[]).push(e);});
   const katListe=Object.keys(katGruppen).sort((a,b)=>a===KAT_OHNE?1:b===KAT_OHNE?-1:a.localeCompare(b));
   const unterGruppen={};
   if(katSel)(katGruppen[katSel]||[]).forEach(e=>{const u=e.unterkategorie||UNTER_OHNE;(unterGruppen[u]=unterGruppen[u]||[]).push(e);});
@@ -4264,13 +4363,23 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
   else if(nurNiedrig){anzeigeListe=sortTeile((ersatzteile||[]).filter(istNiedrig));titel="⚠️ Niedriger Bestand";zurueck=()=>setNurNiedrig(false);}
   else if(katSel&&unterSel){anzeigeListe=sortTeile(unterGruppen[unterSel]||[]);titel=katLabel+" › "+(unterSel===UNTER_OHNE?"Ohne Unterkategorie":unterSel);zurueck=()=>setUnterSel("");}
   else if(katSel&&!zeigeUnterBoard){anzeigeListe=sortTeile(katGruppen[katSel]||[]);titel=katLabel;zurueck=raus;}
+  // Filter (Marke / Gangzahl) nur innerhalb einer Liste; unpassende Auswahl deaktiviert sich selbst (kein useEffect nach early-return)
+  let filterMarken=[],filterGaenge=[],anzeigeGefiltert=anzeigeListe;
+  if(anzeigeListe){
+    filterMarken=[...new Set(anzeigeListe.map(e=>(e.marke||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"de"));
+    filterGaenge=[...new Set(anzeigeListe.map(e=>(e.gangzahl||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"de"));
+  }
+  const fMarkeEff=filterMarken.includes(fMarke)?fMarke:"";
+  const fGangEff=filterGaenge.includes(fGang)?fGang:"";
+  if(anzeigeListe)anzeigeGefiltert=anzeigeListe.filter(e=>(!fMarkeEff||(e.marke||"").trim()===fMarkeEff)&&(!fGangEff||(e.gangzahl||"").trim()===fGangEff));
+  const selStil={...inputStyle,padding:"5px 8px",fontSize:12,width:"auto",minWidth:120};
   const TeilRow=(e)=>{
     const niedrig=istNiedrig(e);
     return(
       <div key={e.id} style={{background:COLORS.card,border:`1px solid ${niedrig?COLORS.orange+"66":COLORS.border}`,borderRadius:10,padding:"8px 12px",display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
         <div style={{minWidth:0,flex:1,cursor:"pointer"}} onClick={()=>{setSel(e);setAnsicht("bearbeiten");}}>
           <div style={{fontWeight:600,fontSize:13,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ersatzteilName(e)}{niedrig&&<span style={{color:COLORS.orange}}> ⚠️</span>}</div>
-          <div style={{color:COLORS.muted,fontSize:11,marginTop:1,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{[e.unterkategorie,e.lagerort?`📍${e.lagerort}`:"",Number(e.verkaufspreis)>0?formatEuro(e.verkaufspreis):""].filter(Boolean).join(" · ")||"—"}</div>
+          <div style={{color:COLORS.muted,fontSize:11,marginTop:1,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{[e.unterkategorie,e.gangzahl,e.lagerort?`📍${e.lagerort}`:"",Number(e.verkaufspreis)>0?formatEuro(e.verkaufspreis):""].filter(Boolean).join(" · ")||"—"}</div>
         </div>
         <div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
           <button onClick={()=>mengeAendern(e,-1)} style={{...btnSecondary,width:30,height:30,padding:0,fontSize:17,lineHeight:1}}>−</button>
@@ -4294,9 +4403,26 @@ function ErsatzteilScreen({ersatzteile,onAdd,onUpdate,onDelete,showToast,showCon
         <div>
           <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
             {zurueck&&<button onClick={zurueck} style={{...btnSecondary,fontSize:13,padding:"6px 12px"}}>← Zurück</button>}
-            <div style={{fontWeight:700,fontSize:15}}>{titel} <span style={{color:COLORS.muted,fontWeight:400,fontSize:13}}>({anzeigeListe.length})</span></div>
+            <div style={{fontWeight:700,fontSize:15}}>{titel} <span style={{color:COLORS.muted,fontWeight:400,fontSize:13}}>({anzeigeGefiltert.length}{anzeigeGefiltert.length!==anzeigeListe.length?" / "+anzeigeListe.length:""})</span></div>
           </div>
-          {anzeigeListe.length===0?<div style={{color:COLORS.muted,fontSize:14,padding:"24px 0",textAlign:"center"}}>Keine Treffer.</div>:<div style={{display:"flex",flexDirection:"column",gap:6}}>{anzeigeListe.map(TeilRow)}</div>}
+          {(filterMarken.length>1||filterGaenge.length>1)&&(
+            <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:10,alignItems:"center"}}>
+              {filterMarken.length>1&&(
+                <select value={fMarkeEff} onChange={e=>setFMarke(e.target.value)} style={selStil}>
+                  <option value="">Alle Marken</option>
+                  {filterMarken.map(m=><option key={m} value={m}>{m}</option>)}
+                </select>
+              )}
+              {filterGaenge.length>1&&(
+                <select value={fGangEff} onChange={e=>setFGang(e.target.value)} style={selStil}>
+                  <option value="">Alle Gangzahlen</option>
+                  {filterGaenge.map(g=><option key={g} value={g}>{g}</option>)}
+                </select>
+              )}
+              {(fMarkeEff||fGangEff)&&<button onClick={()=>{setFMarke("");setFGang("");}} style={{...btnSecondary,fontSize:12,padding:"5px 10px"}}>✕ Filter</button>}
+            </div>
+          )}
+          {anzeigeGefiltert.length===0?<div style={{color:COLORS.muted,fontSize:14,padding:"24px 0",textAlign:"center"}}>Keine Treffer.</div>:<div style={{display:"flex",flexDirection:"column",gap:6}}>{anzeigeGefiltert.map(TeilRow)}</div>}
         </div>
       ):zeigeUnterBoard?(
         <div>
