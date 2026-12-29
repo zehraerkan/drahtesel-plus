@@ -1323,6 +1323,24 @@ export default function DrahteselApp() {
     const {id,kundeId,erstellt,...data}=b;
     await dbUpdate("bisikletler",id,{data});
     setBisikletler(p=>p.map(x=>x.id===id?b:x));
+    // Auftrag bisiklet bilgisinin kopyasını tutar: açık Aufträge'ye düzeltmeyi yansıt (faturalanmışlar aynen kalır)
+    const neu={};
+    const name=`${b.marke||""} ${b.modell||""}`.trim();
+    if(name)neu.fahrradModell=name;
+    if((b.farbe||"").trim())neu.fahrradFarbe=b.farbe;
+    if((b.rahmennr||"").trim())neu.fahrradNr=b.rahmennr;
+    const betroffen=auftraege.filter(a=>a.bisikletId===id&&!["Abgerechnet","Abgeholt"].includes(a.status)&&Object.keys(neu).some(k=>(a[k]||"")!==neu[k]));
+    let ok=0;
+    for(const a of betroffen){
+      const {id:aId,kundeId:_k,bisikletId:_b,status:_s,erstellt:_e,...aData}=a;
+      try{
+        await dbUpdate("auftraege",aId,{data:{...aData,...neu}});
+        setAuftraege(p=>p.map(x=>x.id===aId?{...x,...neu}:x));
+        setSelAuftrag(p=>p&&p.id===aId?{...p,...neu}:p);
+        ok++;
+      }catch(e){}
+    }
+    return {aktualisiert:ok,fehler:betroffen.length-ok};
   }
   async function auftragHinzufuegen(a,kundeId,bisikletId) {
     const id=genId(); const erstellt=heute();
@@ -1747,7 +1765,7 @@ export default function DrahteselApp() {
           auftraege={auftraege.filter(a=>a.bisikletId===selBisiklet.id)}
           onNeuAuftrag={()=>setScreen("neu-auftrag")}
           onAuftrag={(a)=>{setSelAuftrag(a);setPrevScreen("kunde-detail");setScreen("auftrag-detail");}}
-          onBearbeiten={async(b)=>{try{await bisikletAktualisieren(b);setSelBisiklet(b);showToast("Gespeichert!");}catch(e){showToast("Fehler","err");}}}
+          onBearbeiten={async(b)=>{try{const r=await bisikletAktualisieren(b);setSelBisiklet(b);if(r.fehler)showToast("Fahrrad gespeichert, aber der Auftrag konnte nicht aktualisiert werden. Bitte erneut speichern.","err");else showToast(r.aktualisiert?`Gespeichert! ${r.aktualisiert} offene${r.aktualisiert===1?"r Auftrag":" Aufträge"} aktualisiert.`:"Gespeichert!");}catch(e){showToast("Fehler","err");}}}
           onAbbruch={()=>setScreen("kunde-detail")}/>}
         {screen==="neu-auftrag"&&selKunde&&<NeuAuftragForm
           isMobile={isMobile}
