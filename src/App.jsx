@@ -423,6 +423,8 @@ function getKatalog(){
   try{const v=localStorage.getItem("dp_katalog");if(v){const p=JSON.parse(v);if(Array.isArray(p)&&p.length)return p;}}catch(e){}
   return LEISTUNGSKATALOG;
 }
+// Google yorum linki (dükkanın Google kaydı, Fehrbelliner Str. 17)
+const GOOGLE_BEWERTUNG_LINK="https://search.google.com/local/writereview?placeid=ChIJXfZ_6ldRqEcRC4YVoBed6Jg";
 const WA_TEMPLATES = [
   {id:"fertig",label:"✅ Bisiklet hazır",text:(k,a)=>`Hallo${k&&k.vorname?" "+k.vorname:""},
 Ihr Fahrrad${a&&a.fahrradModell?" ("+a.fahrradModell+")":""} ist fertig und steht zur Abholung bereit! Der Gesamtpreis beträgt ${formatEuro((a&&a.brutto)||0)}.
@@ -430,6 +432,10 @@ Es wäre super, wenn Sie das Geld passend in Bar mitbringen könnten. Wir freuen
 Unsere Öffnungszeiten:
 Mo–Fr: 10:00–18:00 Uhr
 Sa: 10:00–15:00 Uhr
+
+Über eine kurze Google-Bewertung nach der Abholung würden wir uns sehr freuen. Sie helfen damit auch anderen Radfahrerinnen und Radfahrern, uns zu finden:
+${GOOGLE_BEWERTUNG_LINK}
+
 Viele Grüße
 Drahtesel Plus`},
   {id:"erinnerung",label:"⏰ Hatırlatma",text:(k,a)=>`Hallo ${(k&&k.vorname)||""}! Ihr Fahrrad (${(a&&a.fahrradModell)||""}) wartet noch auf Abholung. Wir haben Mo–Fr von 10–18 Uhr und Sa von 10–15 Uhr geöffnet. – Drahtesel Plus`},
